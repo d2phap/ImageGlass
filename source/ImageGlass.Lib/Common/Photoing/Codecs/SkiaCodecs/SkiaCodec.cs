@@ -1264,10 +1264,9 @@ public static partial class SkiaCodec
         // 2. use current monitor profile
         if (name.Equals(nameof(ColorProfileOption.CurrentMonitorProfile)))
         {
-            if (string.IsNullOrEmpty(Core.ColorProfileProvider?.ProfilePath))
+            if (Core.ColorProfileProvider?.ProfileData is not { } data)
                 return results;
 
-            using var data = SKData.Create(Core.ColorProfileProvider.ProfilePath);
             (results.ColorSpace, results.IsSupported) = AsSdrProfile(CreateIccColorSpace(data));
 
             return results;

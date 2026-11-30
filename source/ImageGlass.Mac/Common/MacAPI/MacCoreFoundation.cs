@@ -16,6 +16,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -23,7 +24,7 @@ namespace ImageGlass.Mac.Common;
 
 
 /// <summary>
-/// The CoreFoundation strings, arrays and URLs the printing APIs pass around; a Create or Copy result is the caller's to release.
+/// The CoreFoundation strings, arrays, data and URLs the macOS APIs pass around; a Create or Copy result is the caller's to release.
 /// </summary>
 internal static unsafe partial class MacCoreFoundation
 {
@@ -83,6 +84,20 @@ internal static unsafe partial class MacCoreFoundation
     }
 
 
+    /// <summary>
+    /// Copies the bytes of a CFData; <c>null</c> for anything else or an empty one.
+    /// </summary>
+    public static byte[]? ReadData(nint cfData)
+    {
+        if (cfData == 0 || CFGetTypeID(cfData) != CFDataGetTypeID()) return null;
+
+        var length = CFDataGetLength(cfData);
+        if (length <= 0 || length > int.MaxValue) return null;
+
+        return new ReadOnlySpan<byte>(CFDataGetBytePtr(cfData), (int)length).ToArray();
+    }
+
+
     public static nint GetCount(nint array) => array == 0 ? 0 : CFArrayGetCount(array);
 
 
@@ -124,6 +139,15 @@ internal static unsafe partial class MacCoreFoundation
 
     [LibraryImport(CORE_FOUNDATION)]
     private static partial void CFStringGetCharacters(nint str, CFRange range, char* buffer);
+
+    [LibraryImport(CORE_FOUNDATION)]
+    private static partial nuint CFDataGetTypeID();
+
+    [LibraryImport(CORE_FOUNDATION)]
+    private static partial nint CFDataGetLength(nint data);
+
+    [LibraryImport(CORE_FOUNDATION)]
+    private static partial byte* CFDataGetBytePtr(nint data);
 
     [LibraryImport(CORE_FOUNDATION)]
     private static partial nint CFArrayGetCount(nint array);

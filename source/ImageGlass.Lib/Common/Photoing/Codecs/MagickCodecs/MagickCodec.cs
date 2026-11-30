@@ -1445,19 +1445,19 @@ public static partial class MagickCodec
         }
 
 
-        var profilePath = name;
-
         // 3. use current monitor profile
         if (name.Equals(nameof(ColorProfileOption.CurrentMonitorProfile)))
         {
-            profilePath = Core.ColorProfileProvider?.ProfilePath;
+            return Core.ColorProfileProvider?.ProfileData is { } data
+                ? new ColorProfile(data)
+                : null;
         }
 
 
         // 4. use custom color profile
-        if (Path.Exists(profilePath))
+        if (Path.Exists(name))
         {
-            return new ColorProfile(profilePath);
+            return new ColorProfile(name);
         }
 
         return null;

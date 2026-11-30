@@ -42,9 +42,7 @@ public static partial class MacScreenApi
     /// </summary>
     public static Size? GetPhysicalSize(Screen screen)
     {
-        var handle = screen.TryGetPlatformHandle();
-        if (handle is not { HandleDescriptor: HANDLE_DISPLAY_ID }) return null;
-        var displayId = (uint)handle.Handle;
+        if (GetDisplayId(screen) is not uint displayId) return null;
 
         try
         {
@@ -60,6 +58,62 @@ public static partial class MacScreenApi
         catch
         {
             return null;
+        }
+    }
+
+
+    /// <summary>
+    /// Gets the CoreGraphics display id of <paramref name="screen"/>; <c>null</c> when it has none.
+    /// </summary>
+    public static uint? GetDisplayId(Screen? screen)
+    {
+        var handle = screen?.TryGetPlatformHandle();
+        return handle is { HandleDescriptor: HANDLE_DISPLAY_ID } ? (uint)handle.Handle : null;
+    }
+
+
+    /// <summary>
+    /// Gets the id of the display that holds the menu bar.
+    /// </summary>
+    public static uint GetMainDisplayId() => CGMainDisplayID();
+
+
+    /// <summary>
+    /// Gets the ICC profile ColorSync assigns to the display; <c>null</c> when it cannot be read.
+    /// </summary>
+    public static byte[]? GetColorProfileData(uint displayId)
+    {
+        try
+        {
+            var colorSpace = CGDisplayCopyColorSpace(displayId);
+            if (colorSpace == 0) return null;
+
+            try
+            {
+                return ReadIccData(colorSpace);
+            }
+            finally
+            {
+                CGColorSpaceRelease(colorSpace);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+
+    private static byte[]? ReadIccData(nint colorSpace)
+    {
+        var data = CGColorSpaceCopyICCData(colorSpace);
+        try
+        {
+            return MacCoreFoundation.ReadData(data);
+        }
+        finally
+        {
+            MacCoreFoundation.Release(data);
         }
     }
 
@@ -90,6 +144,18 @@ public static partial class MacScreenApi
 
     [LibraryImport(CORE_GRAPHICS)]
     private static partial CGRect CGDisplayBounds(uint display);
+
+    [LibraryImport(CORE_GRAPHICS)]
+    private static partial uint CGMainDisplayID();
+
+    [LibraryImport(CORE_GRAPHICS)]
+    private static partial nint CGDisplayCopyColorSpace(uint display);
+
+    [LibraryImport(CORE_GRAPHICS)]
+    private static partial nint CGColorSpaceCopyICCData(nint space);
+
+    [LibraryImport(CORE_GRAPHICS)]
+    private static partial void CGColorSpaceRelease(nint space);
 
     #endregion // CoreGraphics interop
 }

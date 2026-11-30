@@ -21,7 +21,6 @@ using ImageGlass.Common.ServiceProviders;
 using ImageGlass.Common.Types;
 using System;
 using System.IO;
-using System.Threading.Tasks;
 using Windows.Win32;
 using Windows.Win32.Devices.Display;
 using Windows.Win32.Foundation;
@@ -51,6 +50,12 @@ public partial class Win32ColorProfileProvider : PhDisposable, IWindowColorProfi
     /// <inheritdoc/>
     /// </summary>
     public string ProfilePath { get; private set; } = string.Empty;
+
+
+    /// <summary>
+    /// <inheritdoc/>
+    /// </summary>
+    public byte[]? ProfileData { get; private set; }
 
 
     /// <summary>
@@ -90,6 +95,7 @@ public partial class Win32ColorProfileProvider : PhDisposable, IWindowColorProfi
 
 
         ProfilePath = string.Empty;
+        ProfileData = null;
         IsHdr = false;
         IsInitialized = false;
     }
@@ -127,18 +133,6 @@ public partial class Win32ColorProfileProvider : PhDisposable, IWindowColorProfi
     }
 
 
-    /// <summary>
-    /// <inheritdoc/>
-    /// </summary>
-    public async Task<byte[]?> ReadColorProfileDataAsync()
-    {
-        if (string.IsNullOrEmpty(ProfilePath)) return null;
-
-        var data = await File.ReadAllBytesAsync(ProfilePath);
-        return data;
-    }
-
-
     private IntPtr WndProcHook(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == WM_COLORSPACECHANGED || msg == WM_DISPLAYCHANGE)
@@ -172,9 +166,25 @@ public partial class Win32ColorProfileProvider : PhDisposable, IWindowColorProfi
     {
         // get profile of the monitor
         ProfilePath = GetColorProfilePath(_currentMonitor);
+        ProfileData = ReadProfileData(ProfilePath);
         IsHdr = IsHdrEnabled(_currentMonitor);
 
         Changed?.Invoke(this, new ColorProfileChangedEventArgs(ProfilePath, IsHdr));
+    }
+
+
+    private static byte[]? ReadProfileData(string profilePath)
+    {
+        if (string.IsNullOrEmpty(profilePath)) return null;
+
+        try
+        {
+            return File.ReadAllBytes(profilePath);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
 

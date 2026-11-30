@@ -20,7 +20,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 using Avalonia.Controls;
 using ImageGlass.Common.Types;
 using System;
-using System.Threading.Tasks;
 
 namespace ImageGlass.Common.ServiceProviders;
 
@@ -37,9 +36,15 @@ public interface IWindowColorProfileProvider : IDisposable
 
 
     /// <summary>
-    /// Gets the color profile path.
+    /// Gets the color profile path; empty when the profile is not a file.
     /// </summary>
     string ProfilePath { get; }
+
+
+    /// <summary>
+    /// Gets the ICC data of the color profile; <c>null</c> when there is none.
+    /// </summary>
+    byte[]? ProfileData { get; }
 
 
     /// <summary>
@@ -58,12 +63,6 @@ public interface IWindowColorProfileProvider : IDisposable
     /// Initializes the color profile setting instance for the given window.
     /// </summary>
     void Initialize(Window window);
-
-
-    /// <summary>
-    /// Reads the color profile data.
-    /// </summary>
-    Task<byte[]?> ReadColorProfileDataAsync();
 
 }
 

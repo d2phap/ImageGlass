@@ -24,6 +24,8 @@ using ImageGlass.Common.Loggers;
 using ImageGlass.Common.ServiceProviders;
 using ImageGlass.Common.ServiceProviders.FileSearchService;
 using ImageGlass.Mac.Common.ServiceProviders;
+using ImageGlass.Mac.Windows;
+using ImageGlass.ViewModels;
 using System;
 
 namespace ImageGlass.Mac;
@@ -81,5 +83,17 @@ sealed class Program
         .With(new SkiaOptions
         {
             MaxGpuResourceSizeBytes = long.MaxValue,
+        })
+        .AfterSetup(builder =>
+        {
+            var app = (App?)builder.Instance;
+            app?.CreateMainWindowFn = () =>
+            {
+                // create main window
+                var mainWindow = new MainWindowMac();
+                mainWindow.DataContext = new MainWindowModel(mainWindow);
+
+                return mainWindow;
+            };
         });
 }
