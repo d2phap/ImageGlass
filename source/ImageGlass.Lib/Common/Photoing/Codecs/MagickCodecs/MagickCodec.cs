@@ -1055,6 +1055,7 @@ public static partial class MagickCodec
         //    false PQ classification and the SDR base layer gets over-exposed.
         {
             var hasGainMap = false;
+            var isBaseHdr = false;
 
             if (img is not null)
             {
@@ -1072,6 +1073,7 @@ public static partial class MagickCodec
                         || xmp.IndexOf("GContainer:"u8) >= 0)
                     {
                         hasGainMap = true;
+                        isBaseHdr = IsGainMapBaseHdr(xmp);
                     }
                 }
             }
@@ -1079,10 +1081,11 @@ public static partial class MagickCodec
             // Fallback: scan raw file bytes when Magick image is not available
             if (!hasGainMap && !string.IsNullOrEmpty(meta.FilePath))
             {
-                hasGainMap = DetectGainMap(meta.FilePath);
+                (hasGainMap, isBaseHdr) = DetectGainMap(meta.FilePath);
             }
 
-            if (hasGainMap)
+            // an HDR base is classified by its own transfer function below; its gain map derives the SDR rendition
+            if (hasGainMap && !isBaseHdr)
             {
                 meta.HdrTransferFn = HdrTransferFunction.GainMap;
                 return; // base layer is SDR — no further HDR classification needed

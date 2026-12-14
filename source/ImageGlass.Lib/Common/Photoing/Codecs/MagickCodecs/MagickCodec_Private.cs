@@ -552,12 +552,11 @@ public static partial class MagickCodec
 
 
     /// <summary>
-    /// Detects HDR gain map by scanning the file for XMP metadata markers.
-    /// Covers JPEG Ultra HDR, HEIC/AVIF gain maps, and ISO 21496-1 standard gain maps.
+    /// Scans the file's XMP for a gain map (Ultra HDR, ISO 21496-1, Apple) and whether its base image is the HDR rendition.
     /// </summary>
-    private static bool DetectGainMap(string filePath)
+    private static (bool HasGainMap, bool IsBaseHdr) DetectGainMap(string filePath)
     {
-        if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) return false;
+        if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) return (false, false);
 
         // XMP metadata with gain map info is typically in the first 256 KB
         const int SCAN_SIZE = 256 * 1024;
@@ -572,16 +571,42 @@ public static partial class MagickCodec
             var span = buf.AsSpan();
 
             // Adobe/Google/ISO 21496-1 gain map namespace
-            if (span.IndexOf("hdrgm:Version"u8) >= 0) return true;
+            if (span.IndexOf("hdrgm:Version"u8) >= 0) return (true, IsGainMapBaseHdr(span));
 
             // Apple HDR gain map
-            if (span.IndexOf("HDRGainMap"u8) >= 0) return true;
+            if (span.IndexOf("HDRGainMap"u8) >= 0) return (true, false);
 
-            return false;
+            return (false, false);
         }
         catch { }
 
-        return false;
+        return (false, false);
+    }
+
+
+    /// <summary>
+    /// Checks the XMP for <c>hdrgm:BaseRenditionIsHDR="True"</c> or <c>hdrgm:BaseRendition="HDR"</c>.
+    /// </summary>
+    private static bool IsGainMapBaseHdr(ReadOnlySpan<byte> xmp)
+    {
+        ReadOnlySpan<byte> key = "hdrgm:BaseRendition"u8;
+        ReadOnlySpan<byte> isHdrSuffix = "IsHDR"u8;
+
+        var keyIndex = xmp.IndexOf(key);
+        if (keyIndex < 0) return false;
+
+        var rest = xmp[(keyIndex + key.Length)..];
+        if (rest.StartsWith(isHdrSuffix)) rest = rest[isHdrSuffix.Length..];
+
+        // the value follows an attribute's ="..." or an element's >
+        var valueIndex = rest.IndexOfAnyExcept(" \t\r\n=\"'>"u8);
+        if (valueIndex < 0) return false;
+
+        var value = rest[valueIndex..];
+        var isTrue = value.StartsWith("True"u8) || value.StartsWith("true"u8);
+        var isHdr = value.StartsWith("HDR"u8);
+
+        return isTrue || isHdr;
     }
 
 
