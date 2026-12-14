@@ -146,13 +146,6 @@
                                 <ui:PhTextBlock x:Name="PART_LblColorManagement" />
                             </CheckBox>
                             <CheckBox
-                                x:Name="PART_ChkHdrToneMapping"
-                                Focusable="False"
-                                IsEnabled="False"
-                                IsHitTestVisible="False">
-                                <ui:PhTextBlock x:Name="PART_LblHdrToneMapping" />
-                            </CheckBox>
-                            <CheckBox
                                 x:Name="PART_ChkExplorerSortOrder"
                                 Focusable="False"
                                 IsEnabled="False"
