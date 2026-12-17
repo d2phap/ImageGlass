@@ -377,21 +377,16 @@ public partial class PhotoManager
         var sortedList = searchProvider.SortFiles(combinedList, options).ToList();
 
         // Each final index assumes that earlier files in the batch are already in place.
-        var insertionOrder = BHelper.OS == OSType.Windows && options.OrderBy == ImageOrderBy.Name && newFiles.Count > 1
-            ? sortedList.Where(newFilesSet.Contains)
-            : newFiles;
-
-        foreach (var filePath in insertionOrder)
+        for (var i = 0; i < sortedList.Count; i++)
         {
-            var insertIndex = sortedList.IndexOf(filePath);
+            var filePath = sortedList[i];
+            if (!newFilesSet.Contains(filePath)) continue;
 
             // clamp to valid range (list may have shifted from prior inserts)
+            int insertIndex;
             lock (_lock)
             {
-                if (insertIndex < 0 || insertIndex > (int)Count)
-                {
-                    insertIndex = (int)Count;
-                }
+                insertIndex = Math.Min(i, (int)Count);
             }
 
             Add(filePath, insertIndex);

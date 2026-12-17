@@ -983,7 +983,12 @@ public partial class ViewerControl
             newZoomFactor = Math.Min(Math.Max(MinZoom, newZoomFactor), MaxZoom);
         }
 
+        return ApplyZoomAtPoint(newZoomFactor, point, requestRerender);
+    }
 
+
+    private bool ApplyZoomAtPoint(double newZoomFactor, Point? point, bool requestRerender)
+    {
         if (newZoomFactor == _zooming.Factor) return false;
 
         var location = point ?? new Point(-1, -1);

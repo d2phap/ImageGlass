@@ -88,9 +88,10 @@ public class ViewerMouseWheelEventArgs(PointerWheelEventArgs e, MouseWheelEvent 
     public double Delta => delta;
 
     /// <summary>
-    /// Gets whether the accumulated wheel movement is still short of one notch.
+    /// Gets the number of completed notches, or zero for a partial step.
+    /// The sign of <see cref="Delta"/> determines the direction.
     /// </summary>
-    public bool IsPartialStep { get; init; }
+    public int StepCount { get; init; } = 1;
 
     /// <summary>
     /// Gets the pointer position relative to the viewer control.

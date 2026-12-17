@@ -43,6 +43,7 @@ public partial class ViewerControl
 
 
     private TouchpadScroll _touchpadScroll;
+    private TouchpadScroll _momentumScroll;
     private PhPinchGestureRecognizer _pinchGesture = new();
 
 
@@ -92,6 +93,7 @@ public partial class ViewerControl
         PointerTouchPadWheelGestureStarted -= ViewerControl_PointerTouchPadWheelGestureStarted;
         PointerTouchPadWheelGestureEnded -= ViewerControl_PointerTouchPadWheelGestureEnded;
         _touchpadScroll = TouchpadScroll.None;
+        _momentumScroll = TouchpadScroll.None;
     }
 
 
@@ -159,7 +161,11 @@ public partial class ViewerControl
     /// </summary>
     private void ViewerControl_PointerTouchPadWheelGestureStarted(object? sender, PointerTouchPadWheelGestureStartedEventArgs e)
     {
-        _touchpadScroll = TouchpadScroll.Started;
+        // Some platforms start a separate gesture for the momentum phase.
+        _touchpadScroll = e.IsInertial && _momentumScroll != TouchpadScroll.None
+            ? _momentumScroll
+            : TouchpadScroll.Started;
+        _momentumScroll = TouchpadScroll.None;
         _wheelRemainder = 0;
     }
 
@@ -169,6 +175,7 @@ public partial class ViewerControl
     /// </summary>
     private void ViewerControl_PointerTouchPadWheelGestureEnded(object? sender, PointerTouchPadWheelGestureEndedEventArgs e)
     {
+        _momentumScroll = e.IsCanceled || e.IsInertial ? TouchpadScroll.None : _touchpadScroll;
         _touchpadScroll = TouchpadScroll.None;
     }
 
@@ -199,9 +206,6 @@ public partial class ViewerControl
         }
 
 
-        // Momentum may continue a pan but must never zoom or change photos.
-        if (e.IsInertial) return true;
-
         if (_touchpadScroll == TouchpadScroll.None)
         {
             var isContinuous = e.PlatformDeltaInfo.Unit switch
@@ -216,12 +220,17 @@ public partial class ViewerControl
                 _ => delta.Y != Math.Truncate(delta.Y),
             };
 
-            if (!isContinuous) return false;
+            // Never dispatch momentum to a discrete mouse action such as browsing.
+            if (!isContinuous) return e.IsInertial;
         }
 
         if (!FeatureManager.IsZoomLocked())
         {
-            _ = ZoomByDeltaToPoint(delta.Y * 70, position);
+            // Apply native momentum just like finger movement. Equal scroll distances
+            // should give the same zoom even when the OS coalesces several events.
+            var scalePerUnit = 1 + 70 / (ZoomInfo.MAX_ZOOM_SPEED - ZoomSpeed + 1);
+            var factor = _zooming.Factor * Math.Pow(scalePerUnit, delta.Y);
+            _ = ApplyZoomAtPoint(Math.Clamp(factor, MinZoom, MaxZoom), position, requestRerender: true);
         }
 
         return true;

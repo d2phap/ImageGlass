@@ -487,9 +487,12 @@ public partial class MainWindowView : PhControl
         {
             case MouseWheelAction.Zoom:
                 if (FeatureManager.IsZoomLocked()) break;
-                if (e.IsPartialStep && sender.ZoomLevels.Length > 0) break;
-
-                _ = sender.ZoomByDeltaToPoint(e.Delta, e.Position, useZoomLevels: true);
+                // Smooth zoom already accounts for the entire delta.
+                var steps = sender.ZoomLevels.Length > 0 ? e.StepCount : 1;
+                for (var i = 0; i < steps; i++)
+                {
+                    if (!sender.ZoomByDeltaToPoint(e.Delta, e.Position, useZoomLevels: true)) break;
+                }
                 break;
 
             case MouseWheelAction.PanVertically:
@@ -503,10 +506,19 @@ public partial class MainWindowView : PhControl
                 break;
 
             case MouseWheelAction.BrowseImages:
-                if (e.IsPartialStep) break;
+                if (e.StepCount == 0) break;
 
-                if (e.Delta > 0) _ = await Core.API.RunApiAsync(API.IG_ViewPrevious);
-                else _ = await Core.API.RunApiAsync(API.IG_ViewNext);
+                var direction = e.Delta > 0 ? API.IG_ViewPrevious : API.IG_ViewNext;
+                if (e.StepCount == 1)
+                {
+                    _ = await Core.API.RunApiAsync(direction);
+                }
+                else if (!FeatureManager.IsLocked(direction))
+                {
+                    // Navigate once so sequential browsing doesn't discard intermediate steps.
+                    var offset = e.Delta > 0 ? -e.StepCount : e.StepCount;
+                    _ = await Core.API.RunApiAsync(API.IG_ViewByStep, offset.ToString());
+                }
                 break;
 
             case MouseWheelAction.DoNothing:

@@ -483,7 +483,7 @@ public partial class ViewerControl : PhControl
 
         var wheelEvent = GetMouseWheelEvent(e.KeyModifiers);
         var delta = e.Delta.Y * Const.MOUSE_WHEEL_SCROLL_DELTA;
-        var isPartialStep = false;
+        var stepCount = 1;
 
         // High-resolution wheels can split one notch across several messages.
         if (e.PlatformDeltaInfo.Unit == PointerWheelPlatformDeltaUnit.Value120)
@@ -495,17 +495,21 @@ public partial class ViewerControl : PhControl
 
             _lastWheelEvent = wheelEvent;
             _wheelRemainder += (int)Math.Round(delta);
-            isPartialStep = Math.Abs(_wheelRemainder) < Const.MOUSE_WHEEL_SCROLL_DELTA;
+            stepCount = Math.Abs(_wheelRemainder / Const.MOUSE_WHEEL_SCROLL_DELTA);
             _wheelRemainder %= Const.MOUSE_WHEEL_SCROLL_DELTA;
         }
         else
         {
             _wheelRemainder = 0;
+            if (e.PlatformDeltaInfo.Unit == PointerWheelPlatformDeltaUnit.Detents)
+            {
+                stepCount = Math.Max(1, (int)Math.Abs(e.PlatformDeltaInfo.Value.Y));
+            }
         }
 
         ViewerMouseWheel?.Invoke(this, new ViewerMouseWheelEventArgs(e, wheelEvent, delta, position)
         {
-            IsPartialStep = isPartialStep,
+            StepCount = stepCount,
         });
     }
 
