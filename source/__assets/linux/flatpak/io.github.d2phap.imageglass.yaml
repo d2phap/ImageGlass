@@ -37,7 +37,7 @@ modules:
     sources:
       - type: archive
         url: https://github.com/d2phap/ImageGlass/releases/download/10.1.0.1220/ImageGlass_10.1.0.1220_linux-x64.tar.gz
-        sha256: b5f0526b7e784c4d259b66cbc4126e07ec617608780d358d578492c79742bfd3
+        sha256: 10d4288b4c95afe07772d5f94f1032bbc20140cc23c6b382d9f88fdecff2abe6
         strip-components: 1
         # own subdir so the blanket copy above cannot pick up the metadata files below
         dest: payload
