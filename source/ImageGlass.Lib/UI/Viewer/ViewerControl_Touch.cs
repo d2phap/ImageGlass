@@ -17,8 +17,10 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.VisualTree;
 using ImageGlass.Common;
 using ImageGlass.Common.ServiceProviders;
 using ImageGlass.Common.Types;
@@ -41,6 +43,7 @@ public partial class ViewerControl
     }
 
 
+    private IDisposable? _nativePinch;
     private TouchpadScroll _touchpadScroll;
     private readonly PhPinchGestureRecognizer _pinchGesture = new()
     {
@@ -63,6 +66,11 @@ public partial class ViewerControl
         ScrollGestureEnded += ViewerControl_ScrollGestureEnded;
 
         // touchpad gestures
+        if (IsInteractive && TopLevel.GetTopLevel(this)?.TryGetPlatformHandle() is { } handle)
+        {
+            _nativePinch = Core.ShellProvider?.WatchTouchpadPinch(handle, OnNativeTouchpadPinch);
+        }
+
         PointerTouchPadGestureMagnify += ViewerControl_PointerTouchPadGestureMagnify; // pinch
         PointerTouchPadWheelGestureStarted += ViewerControl_PointerTouchPadWheelGestureStarted;
         PointerTouchPadWheelGestureEnded += ViewerControl_PointerTouchPadWheelGestureEnded;
@@ -82,6 +90,8 @@ public partial class ViewerControl
         ScrollGestureEnded -= ViewerControl_ScrollGestureEnded;
 
         // touchpad gestures
+        _nativePinch?.Dispose();
+        _nativePinch = null;
         PointerTouchPadGestureMagnify -= ViewerControl_PointerTouchPadGestureMagnify; // pinch
         PointerTouchPadWheelGestureStarted -= ViewerControl_PointerTouchPadWheelGestureStarted;
         PointerTouchPadWheelGestureEnded -= ViewerControl_PointerTouchPadWheelGestureEnded;
@@ -219,6 +229,24 @@ public partial class ViewerControl
         }
 
         return true;
+    }
+
+
+    private void OnNativeTouchpadPinch(Point pixels, double ratio)
+    {
+        if (!IsInteractive || !IsEffectivelyEnabled || FeatureManager.IsZoomLocked()) return;
+        if (TopLevel.GetTopLevel(this) is not { } window) return;
+
+        // A touchscreen contact can clear IsPointerOver until the mouse moves again.
+        var point = pixels / window.RenderScaling;
+        if (window.InputHitTest(point) is not Visual hit || (hit != this && !this.IsVisualAncestorOf(hit))) return;
+
+        var position = window.TranslatePoint(point, this);
+        if (position is null) return;
+
+        // Convert a multiplicative scale to the symmetric steps used by smooth zoom.
+        var step = ratio >= 1 ? ratio - 1 : 1 - 1 / ratio;
+        ZoomByDeltaToPoint(step * ZoomInfo.MAX_ZOOM_SPEED, position);
     }
 
 

@@ -33,6 +33,13 @@ public interface IShellProvider : IDisposable
 
 
     /// <summary>
+    /// Supplies native touchpad pinch ratios and window-relative pixel positions
+    /// on platforms where Avalonia does not raise magnify events.
+    /// </summary>
+    IDisposable? WatchTouchpadPinch(IPlatformHandle window, Action<Point, double> onPinch) => null;
+
+
+    /// <summary>
     /// Check if we can use the foreground shell folder for loading images.
     /// </summary>
     bool CanUseForegroundShell();
