@@ -987,6 +987,32 @@ public partial class ViewerControl
     }
 
 
+    internal void ZoomByWheel(ViewerMouseWheelEventArgs e)
+    {
+        if (ZoomLevels.Length == 0)
+        {
+            if (IsX11DeviceScroll(e.Event)) ZoomByScrollDistance(e.Event.Delta.Y, e.Position);
+            else _ = ZoomByDeltaToPoint(e.Delta, e.Position);
+            return;
+        }
+
+        for (var i = 0; i < e.StepCount; i++)
+        {
+            if (!ZoomByDeltaToPoint(e.Delta, e.Position, useZoomLevels: true)) break;
+        }
+    }
+
+
+    // Equal scroll distances should give the same zoom even when the OS
+    // coalesces several events or delivers momentum separately.
+    private void ZoomByScrollDistance(double distance, Point position)
+    {
+        var scalePerUnit = 1 + 70 / (ZoomInfo.MAX_ZOOM_SPEED - ZoomSpeed + 1);
+        var factor = _zooming.Factor * Math.Pow(scalePerUnit, distance);
+        _ = ApplyZoomAtPoint(Math.Clamp(factor, MinZoom, MaxZoom), position, requestRerender: true);
+    }
+
+
     private bool ApplyZoomAtPoint(double newZoomFactor, Point? point, bool requestRerender)
     {
         if (newZoomFactor == _zooming.Factor) return false;

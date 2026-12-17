@@ -49,7 +49,8 @@ public partial class ViewerControl : PhControl
     internal TaskCompletionSource? _firstDrawTcs;
 
     private MouseWheelEvent _lastWheelEvent;
-    private int _wheelRemainder;
+    private PointerWheelPlatformDeltaUnit _lastWheelUnit;
+    private double _wheelRemainder;
 
     private Point? _lastMousePanPoint = null; // mouse panning
     private Point? _lockZoomSavedSrcPoint; // saved pan position for LockZoom
@@ -486,23 +487,26 @@ public partial class ViewerControl : PhControl
         var delta = e.Delta.Y * Const.MOUSE_WHEEL_SCROLL_DELTA;
         var stepCount = 1;
 
-        // High-resolution wheels can split one notch across several messages.
-        if (e.PlatformDeltaInfo.Unit == PointerWheelPlatformDeltaUnit.Value120)
+        // XInput2 reports raw device units, but Avalonia has already divided
+        // e.Delta by the device's scroll increment. Keep fractional notches.
+        var unit = e.PlatformDeltaInfo.Unit;
+        if (unit == PointerWheelPlatformDeltaUnit.Value120 || IsX11DeviceScroll(e))
         {
-            if (_lastWheelEvent != wheelEvent || _wheelRemainder * delta < 0)
+            if (_lastWheelUnit != unit || _lastWheelEvent != wheelEvent || _wheelRemainder * delta < 0)
             {
                 _wheelRemainder = 0;
             }
 
+            _lastWheelUnit = unit;
             _lastWheelEvent = wheelEvent;
-            _wheelRemainder += (int)Math.Round(delta);
-            stepCount = Math.Abs(_wheelRemainder / Const.MOUSE_WHEEL_SCROLL_DELTA);
+            _wheelRemainder += unit == PointerWheelPlatformDeltaUnit.Value120 ? Math.Round(delta) : delta;
+            stepCount = (int)(Math.Abs(_wheelRemainder) / Const.MOUSE_WHEEL_SCROLL_DELTA);
             _wheelRemainder %= Const.MOUSE_WHEEL_SCROLL_DELTA;
         }
         else
         {
             _wheelRemainder = 0;
-            if (e.PlatformDeltaInfo.Unit == PointerWheelPlatformDeltaUnit.Detents)
+            if (unit == PointerWheelPlatformDeltaUnit.Detents)
             {
                 stepCount = Math.Max(1, (int)Math.Abs(e.PlatformDeltaInfo.Value.Y));
             }
