@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using Avalonia;
 using Avalonia.Input;
-using Avalonia.Input.GestureRecognizers;
 using Avalonia.Input.Raw;
 using ImageGlass.Common;
 using ImageGlass.Common.ServiceProviders;
@@ -43,7 +42,12 @@ public partial class ViewerControl
 
 
     private TouchpadScroll _touchpadScroll;
-    private PhPinchGestureRecognizer _pinchGesture = new();
+    private readonly PhPinchGestureRecognizer _pinchGesture = new()
+    {
+        CanHorizontallyScroll = true,
+        CanVerticallyScroll = true,
+        IsScrollInertiaEnabled = true,
+    };
 
 
     /// <summary>
@@ -51,18 +55,8 @@ public partial class ViewerControl
     /// </summary>
     private void RegisterTouchGestures()
     {
-        // add support for panning gesture
-        GestureRecognizers.Add(new ScrollGestureRecognizer
-        {
-            CanHorizontallyScroll = true,
-            CanVerticallyScroll = true,
-            IsScrollInertiaEnabled = true,
-        });
-
-
         // touch screen gestures
         _pinchGesture.Pinch += OnTouchPinched; // pinch gesture
-        GestureRecognizers.Add(_pinchGesture);
 
         // panning
         ScrollGesture += ViewerControl_ScrollGesture; // panning

@@ -72,6 +72,7 @@ public partial class ViewerControl : PhControl
     public ViewerControl()
     {
         InitScrollbars();
+        GestureRecognizers.Add(_pinchGesture);
     }
 
 

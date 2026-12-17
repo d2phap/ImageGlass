@@ -23,7 +23,9 @@ using System;
 
 namespace ImageGlass.UI.Viewer.ZoomAndPan;
 
-public class PhPinchGestureRecognizer : GestureRecognizer
+// Keep both contacts in the same recognizer. Otherwise a pan that captures
+// the first finger before the second lands prevents the pinch from starting.
+public class PhPinchGestureRecognizer : ScrollGestureRecognizer
 {
     private float _initialDistance;
 
@@ -54,6 +56,7 @@ public class PhPinchGestureRecognizer : GestureRecognizer
         {
             _firstContact = e.Pointer;
             _firstPoint = e.GetPosition(visual);
+            base.PointerPressed(e);
             return;
         }
 
@@ -72,6 +75,8 @@ public class PhPinchGestureRecognizer : GestureRecognizer
         // 3. get metadata
         if (_firstContact != null && _secondContact != null)
         {
+            // End any one-finger scroll without starting inertia.
+            base.PointerCaptureLost(_firstContact);
             _initialDistance = GetDistance(_firstPoint, _secondPoint);
             _origin = new Point((_firstPoint.X + _secondPoint.X) / 2.0, (_firstPoint.Y + _secondPoint.Y) / 2.0);
             _previousCenter = _origin;
@@ -86,6 +91,7 @@ public class PhPinchGestureRecognizer : GestureRecognizer
 
     protected override void PointerReleased(PointerReleasedEventArgs e)
     {
+        base.PointerReleased(e);
         if (RemoveContact(e.Pointer))
         {
             e.PreventGestureRecognition();
@@ -113,11 +119,21 @@ public class PhPinchGestureRecognizer : GestureRecognizer
         }
 
 
+        if (_secondContact == null)
+        {
+            base.PointerMoved(e);
+            return;
+        }
+
         // get metadata
         if (_firstContact != null && _secondContact != null)
         {
             var distance = GetDistance(_firstPoint, _secondPoint);
             var degree = GetAngleDegreeFromPoints(_firstPoint, _secondPoint);
+
+            // Contacts can overlap when fingers cross.
+            if (distance == 0) return;
+            if (_initialDistance == 0) _initialDistance = distance;
 
             // normalize scale value as expansion value
             var scale = distance / _initialDistance;
@@ -149,6 +165,7 @@ public class PhPinchGestureRecognizer : GestureRecognizer
 
     protected override void PointerCaptureLost(IPointer pointer)
     {
+        base.PointerCaptureLost(pointer);
         RemoveContact(pointer);
     }
 
@@ -165,6 +182,7 @@ public class PhPinchGestureRecognizer : GestureRecognizer
             if (_firstContact == pointer)
             {
                 _firstContact = _secondContact;
+                _firstPoint = _secondPoint;
                 _secondContact = null;
             }
 
