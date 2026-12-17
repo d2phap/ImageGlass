@@ -74,20 +74,12 @@
     </ResourceDictionary.ThemeDictionaries>
 
 
-    <!--
-        WinUI 3 metrics:
-        - Track area is 14px wide (enough for hit-testing)
-        - Thumb layout width is 6px (pill shape)
-        - Collapsed: ScaleTransform shrinks thumb to ~2px visual
-        - Expanded: RenderTransform=none shows the 6px pill
-    -->
     <x:Double x:Key="PhScrollBarSize">14</x:Double>
     <x:Double x:Key="PhScrollBarThumbSize">8</x:Double>
     <x:Double x:Key="PhScrollBarButtonArrowIconLong">10</x:Double>
     <x:Double x:Key="PhScrollBarButtonArrowIconShort">7.5</x:Double>
     <x:Double x:Key="PhScrollBarTrackBorderThemeThickness">0</x:Double>
 
-    <!--  Collapsed: scale the 6px thumb to ~2px (0.33 * 6 = 2)  -->
     <ScaleTransform x:Key="PhVerticalSmallScrollThumbScaleTransform" ScaleX="0.33" ScaleY="1" />
     <ScaleTransform x:Key="PhHorizontalSmallScrollThumbScaleTransform" ScaleX="1" ScaleY="0.33" />
 
@@ -98,14 +90,35 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate>
-                    <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}" />
+                    <!-- Keep the whole thumb draggable while the bar is collapsed. -->
+                    <Panel Background="Transparent">
+                        <Panel.Styles>
+                            <Style Selector="ScrollBar:vertical Border">
+                                <Setter Property="RenderTransform" Value="{DynamicResource PhVerticalSmallScrollThumbScaleTransform}" />
+                                <Setter Property="RenderTransformOrigin" Value="100%,50%" />
+                            </Style>
+                            <Style Selector="ScrollBar:horizontal Border">
+                                <Setter Property="RenderTransform" Value="{DynamicResource PhHorizontalSmallScrollThumbScaleTransform}" />
+                                <Setter Property="RenderTransformOrigin" Value="50%,100%" />
+                            </Style>
+                            <Style Selector="ScrollBar[IsExpanded=true] Border">
+                                <Setter Property="RenderTransform" Value="none" />
+                            </Style>
+                        </Panel.Styles>
+                        <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+                            <Border.Transitions>
+                                <Transitions>
+                                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.1" />
+                                </Transitions>
+                            </Border.Transitions>
+                        </Border>
+                    </Panel>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
         <Setter Property="Transitions">
             <Transitions>
                 <CornerRadiusTransition Property="CornerRadius" Duration="0:0:0.1" />
-                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.1" />
             </Transitions>
         </Setter>
 
@@ -257,14 +270,11 @@
                                             Focusable="False"
                                             Theme="{StaticResource PhScrollBarPageButton}" />
                                     </Track.IncreaseButton>
-                                    <!--  Thumb: 6px layout width, visually scaled to ~2px when collapsed  -->
                                     <Thumb
                                         Width="{DynamicResource PhScrollBarThumbSize}"
                                         MinHeight="{DynamicResource PhScrollBarSize}"
                                         AutomationProperties.Name="Position"
                                         CornerRadius="4"
-                                        RenderTransform="{DynamicResource PhVerticalSmallScrollThumbScaleTransform}"
-                                        RenderTransformOrigin="100%,50%"
                                         Theme="{StaticResource PhScrollBarThumb}" />
                                 </Track>
 
@@ -358,14 +368,11 @@
                                             Focusable="False"
                                             Theme="{StaticResource PhScrollBarPageButton}" />
                                     </Track.IncreaseButton>
-                                    <!--  Thumb: 6px layout height, visually scaled to ~2px when collapsed  -->
                                     <Thumb
                                         Height="{DynamicResource PhScrollBarThumbSize}"
                                         MinWidth="{DynamicResource PhScrollBarSize}"
                                         AutomationProperties.Name="Position"
                                         CornerRadius="4"
-                                        RenderTransform="{DynamicResource PhHorizontalSmallScrollThumbScaleTransform}"
-                                        RenderTransformOrigin="50%,100%"
                                         Theme="{StaticResource PhScrollBarThumb}" />
                                 </Track>
 
@@ -404,10 +411,8 @@
                 <Setter Property="Stroke" Value="{DynamicResource PhScrollBarTrackStrokePointerOver}" />
                 <Setter Property="Opacity" Value="1" />
             </Style>
-            <!--  Expanded: remove scale transform to show full 6px pill thumb  -->
             <Style Selector="^ /template/ Thumb">
                 <Setter Property="Background" Value="{DynamicResource PhScrollBarThumbBackgroundColor}" />
-                <Setter Property="RenderTransform" Value="none" />
             </Style>
             <Style Selector="^ /template/ RepeatButton">
                 <Setter Property="Opacity" Value="1" />
