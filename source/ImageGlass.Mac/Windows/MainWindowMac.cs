@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using ImageGlass.Common;
+using ImageGlass.Common.Extensions;
 using ImageGlass.Common.Windows;
 using ImageGlass.Mac.Common.ServiceProviders;
 using System;
@@ -25,6 +26,20 @@ namespace ImageGlass.Mac.Windows;
 
 public partial class MainWindowMac : MainWindow
 {
+
+    protected override void UpdateBackground(bool isActive)
+    {
+        // Transparent bars expose the window fill. Without a native backdrop, keep
+        // the same light gray whether the theme loads before or after activation.
+        if (!_canUseBackdrop && !Core.Theme.Settings.IsDarkMode)
+        {
+            Background = DefaultInactivateBg.ToBrush();
+            return;
+        }
+
+        base.UpdateBackground(isActive);
+    }
+
 
     protected override void OnOpened(EventArgs e)
     {
