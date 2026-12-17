@@ -36,8 +36,8 @@ modules:
       - install -Dm644 io.github.d2phap.imageglass.png ${FLATPAK_DEST}/share/icons/hicolor/512x512/apps/io.github.d2phap.imageglass.png
     sources:
       - type: archive
-        url: https://github.com/d2phap/ImageGlass/releases/download/10.1.0.1219/ImageGlass_10.1.0.1219_linux-x64.tar.gz
-        sha256: 6912c2fe4a9f27226bc1d091a97add11065232980090abd29cb7fb186d2edba4
+        url: https://github.com/d2phap/ImageGlass/releases/download/10.1.0.1220/ImageGlass_10.1.0.1220_linux-x64.tar.gz
+        sha256: b5f0526b7e784c4d259b66cbc4126e07ec617608780d358d578492c79742bfd3
         strip-components: 1
         # own subdir so the blanket copy above cannot pick up the metadata files below
         dest: payload

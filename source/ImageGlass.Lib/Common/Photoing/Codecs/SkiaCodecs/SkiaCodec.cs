@@ -44,6 +44,11 @@ public static partial class SkiaCodec
     private const long MAX_PIXEL_BUFFER_BYTES = int.MaxValue;
 
     /// <summary>
+    /// Maximum encoded file size to buffer for still images and thumbnails.
+    /// </summary>
+    private const long MAX_IN_MEMORY_FILE_BYTES = 64L * 1024 * 1024;
+
+    /// <summary>
     /// JPEG scales natively in the IDCT at eighths; largest-first to lose the least detail.
     /// </summary>
     private static readonly float[] NATIVE_DECODE_SCALES =
@@ -213,27 +218,45 @@ public static partial class SkiaCodec
         }
 
 
-        // B. Rasterize format
-        // 0. create Skia codec
-        var codec = SKCodec.Create(meta.FilePath);
-        var result = new SkiaDecoderOutput();
-        result.Size = new Size(codec.Info.Width, codec.Info.Height);
+        // B. Raster formats
+        var codec = CreateDecodeCodec(meta.FilePath, out var inMemory);
+        if (codec.IsDisposed()) return new();
 
-
-        // 1. read animated formats
-        if (codec.FrameCount > 0)
+        try
         {
-            // the animator lives as long as the photo, and a file-backed codec blocks deleting or renaming the file
-            codec.Dispose();
-            codec = CreateInMemoryCodec(meta.FilePath);
+            if (codec.FrameCount <= 0) return LoadSingleFrame(codec, meta, options);
+
+            // Even large animations must release the file so it can be renamed or deleted during playback.
+            if (!inMemory)
+            {
+                codec.Dispose();
+                codec = CreateDecodeCodec(meta.FilePath, out _, forceInMemory: true);
+                if (codec.IsDisposed()) return new();
+            }
 
             var frames = meta.Frames.Select(f => f.Animation ?? CreateUnknownFrameInfo()).ToArray();
-            result.Animator = new SkiaAnimator(codec, frames);
+            var result = new SkiaDecoderOutput
+            {
+                Size = new Size(codec.Info.Width, codec.Info.Height),
+                Animator = new SkiaAnimator(codec, frames),
+            };
+            codec = null; // the animator owns the codec
             return result;
         }
+        finally
+        {
+            codec?.Dispose();
+        }
+    }
 
 
-        // 2. read single-frame formats
+    /// <summary>
+    /// Decodes a still image at the requested size and orientation.
+    /// </summary>
+    private static SkiaDecoderOutput LoadSingleFrame(SKCodec codec, PhotoMetadata meta, PhotoReadOptions options)
+    {
+        var result = new SkiaDecoderOutput();
+
         // images past Skia's pixel-buffer ceiling decode at the largest native reduction that fits
         var decodeInfo = GetDecodableImageInfo(codec, out var decodeScale);
 
@@ -258,7 +281,7 @@ public static partial class SkiaCodec
                 ? meta.Orientation
                 : codec.EncodedOrigin;
 
-            // 2.1 correct rotation
+            // correct rotation
             if (options.CorrectRotation)
             {
                 if (TryApplyOrientation(bmpFrame, origin, out var bmpOriented))
@@ -285,24 +308,36 @@ public static partial class SkiaCodec
             }
         }
 
-        codec.Dispose();
-        codec = null;
-
         return result;
     }
 
 
     /// <summary>
-    /// Creates a codec over an in-memory copy of the file, so the codec holds no file handle.
+    /// Reads smaller files in one pass to avoid Skia's many small reads on network shares.
     /// </summary>
-    private static unsafe SKCodec? CreateInMemoryCodec(string filePath)
+    private static SKCodec? CreateDecodeCodec(string filePath, out bool inMemory, bool forceInMemory = false)
     {
-        using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read,
-            FileShare.ReadWrite | FileShare.Delete);
-        var length = fs.Length;
+        using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete, bufferSize: 0, options: FileOptions.SequentialScan))
+        {
+            var length = fs.Length;
+            inMemory = forceInMemory || length <= MAX_IN_MEMORY_FILE_BYTES;
+            if (length == 0) return null;
+            if (inMemory) return CreateInMemoryCodec(fs, length);
+        }
 
+        return SKCodec.Create(filePath);
+    }
+
+
+    /// <summary>
+    /// Reads directly into native memory so the codec holds no file handle.
+    /// </summary>
+    private static unsafe SKCodec? CreateInMemoryCodec(FileStream fs, long length)
+    {
         // the codec keeps its own reference to the data
         using var data = SKData.Create(length);
+        if (data.IsDisposed()) return null;
         var buffer = (byte*)data.Data;
 
         for (long offset = 0; offset < length;)
@@ -380,11 +415,11 @@ public static partial class SkiaCodec
     /// </summary>
     public static SKImage? LoadThumbnail(string filePath, int maxDimension)
     {
-        if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) return null;
+        if (string.IsNullOrEmpty(filePath)) return null;
 
         try
         {
-            using var codec = SKCodec.Create(filePath);
+            using var codec = CreateDecodeCodec(filePath, out _);
             if (codec.IsDisposed()) return null;
 
             var origW = codec.Info.Width;
