@@ -19,6 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 using ImageGlass.Common.Types;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -56,6 +57,9 @@ public sealed class SkiaCodecAdapter : PhDisposable, ICodec
 
     /// <inheritdoc/>
     public IReadOnlyList<string> DecodingExtensions => _supportedExtensions;
+
+    internal static bool SupportsExtension(string extension)
+        => _supportedExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Decode-only. Writing goes through <see cref="MagickCodecAdapter"/>, which is also what
@@ -117,7 +121,7 @@ public sealed class SkiaCodecAdapter : PhDisposable, ICodec
             }
         }
 
-        if (Array.IndexOf(_supportedExtensions, metadata.FileExtension) < 0) return false;
+        if (!SupportsExtension(metadata.FileExtension)) return false;
 
         try
         {

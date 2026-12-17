@@ -219,7 +219,7 @@ public static partial class SkiaCodec
 
 
         // B. Raster formats
-        var codec = CreateDecodeCodec(meta.FilePath, out var inMemory);
+        var codec = CreateDecodeCodec(meta.FilePath, out var fileStream);
         if (codec.IsDisposed()) return new();
 
         try
@@ -227,7 +227,7 @@ public static partial class SkiaCodec
             if (codec.FrameCount <= 0) return LoadSingleFrame(codec, meta, options);
 
             // Even large animations must release the file so it can be renamed or deleted during playback.
-            if (!inMemory)
+            if (fileStream is not null)
             {
                 codec.Dispose();
                 codec = CreateDecodeCodec(meta.FilePath, out _, forceInMemory: true);
@@ -313,20 +313,58 @@ public static partial class SkiaCodec
 
 
     /// <summary>
-    /// Reads smaller files in one pass to avoid Skia's many small reads on network shares.
+    /// Coalesces Skia's small reads on network shares without buffering large stills in full.
     /// </summary>
-    private static SKCodec? CreateDecodeCodec(string filePath, out bool inMemory, bool forceInMemory = false)
+    private static SKCodec? CreateDecodeCodec(string filePath, out BufferedDecodeStream? fileStream,
+        bool forceInMemory = false)
     {
-        using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read,
-            FileShare.ReadWrite | FileShare.Delete, bufferSize: 0, options: FileOptions.SequentialScan))
+        fileStream = null;
+        var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete, bufferSize: 0, options: FileOptions.SequentialScan);
+        try
         {
             var length = fs.Length;
-            inMemory = forceInMemory || length <= MAX_IN_MEMORY_FILE_BYTES;
             if (length == 0) return null;
-            if (inMemory) return CreateInMemoryCodec(fs, length);
-        }
+            if (forceInMemory || length <= MAX_IN_MEMORY_FILE_BYTES) return CreateInMemoryCodec(fs, length);
 
-        return SKCodec.Create(filePath);
+            fileStream = new BufferedDecodeStream(fs, length);
+            var codec = SKCodec.Create(fileStream);
+            if (codec is not null) fs = null; // the codec owns the stream
+            return codec;
+        }
+        finally
+        {
+            fs?.Dispose();
+        }
+    }
+
+
+    private sealed class BufferedDecodeStream(FileStream file, long length)
+        : SKManagedStream(new BufferedStream(file, 1024 * 1024), disposeManagedStream: true)
+    {
+        public bool ReadFailed { get; private set; }
+
+        // Avoid querying the share for the length on each end-of-stream check.
+        protected override nint OnGetLength() => (nint)length;
+        protected override bool OnIsAtEnd() => ReadFailed || OnGetPosition() >= length;
+
+        // A disconnected share must not throw through Skia's native callbacks.
+        protected override nint OnRead(nint buffer, nint size) => Read(buffer, size, peek: false);
+        protected override nint OnPeek(nint buffer, nint size) => Read(buffer, size, peek: true);
+
+        private nint Read(nint buffer, nint size, bool peek)
+        {
+            if (ReadFailed) return 0;
+            try
+            {
+                return peek ? base.OnPeek(buffer, size) : base.OnRead(buffer, size);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ReadFailed = true;
+                return 0;
+            }
+        }
     }
 
 
@@ -419,7 +457,11 @@ public static partial class SkiaCodec
 
         try
         {
-            using var codec = CreateDecodeCodec(filePath, out _);
+            // Keep content probing for RAW previews without eagerly reading unsupported formats.
+            BufferedDecodeStream? fileStream = null;
+            using var codec = SkiaCodecAdapter.SupportsExtension(Path.GetExtension(filePath))
+                ? CreateDecodeCodec(filePath, out fileStream)
+                : SKCodec.Create(filePath);
             if (codec.IsDisposed()) return null;
 
             var origW = codec.Info.Width;
@@ -438,6 +480,8 @@ public static partial class SkiaCodec
             using var bmp = new SKBitmap(info);
 
             var result = codec.GetPixels(info, bmp.GetPixels());
+            // A transient read failure must not cache a partial thumbnail.
+            if (fileStream?.ReadFailed == true) return null;
             if (result is not SKCodecResult.Success and not SKCodecResult.IncompleteInput)
             {
                 return null;
