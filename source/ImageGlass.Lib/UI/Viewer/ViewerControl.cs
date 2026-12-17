@@ -331,6 +331,7 @@ public partial class ViewerControl : PhControl
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        _pinchTarget = null;
 
         var p = e.GetCurrentPoint(this);
         var requestRerender = false;
@@ -763,6 +764,7 @@ public partial class ViewerControl : PhControl
     {
         lock (_lock)
         {
+            _pinchTarget = null;
             CancelPreview();
             StopAnimator();
             SourceKind = PhotoSource.None;

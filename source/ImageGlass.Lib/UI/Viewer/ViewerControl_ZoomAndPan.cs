@@ -966,24 +966,21 @@ public partial class ViewerControl
         // use smooth zooming
         else
         {
-            var speed = delta / (ZoomInfo.MAX_ZOOM_SPEED - ZoomSpeed + 1);
-
-            // zoom in
-            if (delta > 0)
-            {
-                newZoomFactor = _zooming.Factor * (1f + speed);
-            }
-            // zoom out
-            else if (delta < 0)
-            {
-                newZoomFactor = _zooming.Factor / (1f - speed);
-            }
-
-            // limit zoom factor
-            newZoomFactor = Math.Min(Math.Max(MinZoom, newZoomFactor), MaxZoom);
+            newZoomFactor = GetSmoothZoomFactor(_zooming.Factor, delta);
         }
 
         return ApplyZoomAtPoint(newZoomFactor, point, requestRerender);
+    }
+
+
+    /// <summary>
+    /// Calculates the zoom factor so opposite deltas undo each other within the zoom limits.
+    /// </summary>
+    private double GetSmoothZoomFactor(double factor, double delta)
+    {
+        var scale = 1 + Math.Abs(delta) / (ZoomInfo.MAX_ZOOM_SPEED - ZoomSpeed + 1);
+        var newFactor = delta > 0 ? factor * scale : factor / scale;
+        return Math.Min(Math.Max(MinZoom, newFactor), MaxZoom);
     }
 
 

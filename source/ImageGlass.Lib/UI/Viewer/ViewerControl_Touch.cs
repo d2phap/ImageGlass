@@ -26,6 +26,7 @@ using ImageGlass.Common.ServiceProviders;
 using ImageGlass.Common.Types;
 using ImageGlass.UI.Viewer.ZoomAndPan;
 using System;
+using System.Diagnostics;
 
 namespace ImageGlass.UI.Viewer;
 
@@ -42,6 +43,15 @@ public partial class ViewerControl
         Zoom,
     }
 
+
+    private const double PINCH_ZOOM_DURATION_MS = 75;
+
+    private double? _pinchTarget;
+    private double _pinchFactor;
+    private Point _pinchAnchor;
+    private long _pinchFrameTime;
+    private long _pinchInputTime;
+    private bool _pinchFramePending;
 
     private IDisposable? _nativePinch;
     private TouchpadScroll _touchpadScroll;
@@ -91,6 +101,8 @@ public partial class ViewerControl
         ScrollGestureEnded -= ViewerControl_ScrollGestureEnded;
 
         // touchpad gestures
+        _pinchTarget = null;
+        _pinchFramePending = false;
         _nativePinch?.Dispose();
         _nativePinch = null;
         PointerTouchPadGestureMagnify -= ViewerControl_PointerTouchPadGestureMagnify; // pinch
@@ -205,6 +217,7 @@ public partial class ViewerControl
         if (_touchpadScroll == TouchpadScroll.Pan
             || (_touchpadScroll == TouchpadScroll.None && isHorizontal))
         {
+            _pinchTarget = null;
             if (!FeatureManager.IsPanLocked())
             {
                 _ = PanTo(delta.X * -50, delta.Y * -50, position);
@@ -221,12 +234,14 @@ public partial class ViewerControl
             var isTouchpad = Core.ShellProvider?.IsTouchpadScroll()
                 ?? (e.KeyModifiers == KeyModifiers.None && delta.Y != Math.Truncate(delta.Y));
 
+            var isPinch = isTouchpad && e.KeyModifiers.HasFlag(KeyModifiers.Control);
+            if (!isPinch) _pinchTarget = null;
             if (!isTouchpad) return e.IsInertial;
+            if (FeatureManager.IsZoomLocked()) return true;
 
-            if (!FeatureManager.IsZoomLocked())
-            {
-                _ = ZoomByDeltaToPoint(delta.Y * 70, position);
-            }
+            var zoomDelta = delta.Y * 70;
+            if (isPinch) StartPinchZoom(zoomDelta, position);
+            else _ = ZoomByDeltaToPoint(zoomDelta, position);
 
             return true;
         }
@@ -259,6 +274,66 @@ public partial class ViewerControl
         }
 
         return true;
+    }
+
+
+    /// <summary>
+    /// Accumulates Windows pinch steps against the target so no movement is lost between frames.
+    /// </summary>
+    private void StartPinchZoom(double delta, Point position)
+    {
+        if (TopLevel.GetTopLevel(this) is not { } window) return;
+
+        _pinchInputTime = Stopwatch.GetTimestamp();
+        if (_pinchTarget is null || _pinchFactor != ZoomFactor)
+        {
+            _pinchFrameTime = _pinchInputTime;
+            _pinchFactor = ZoomFactor;
+            _pinchTarget = ZoomFactor;
+        }
+
+        _pinchAnchor = position;
+        _pinchTarget = GetSmoothZoomFactor(_pinchTarget.Value, delta);
+        if (_pinchFramePending) return;
+
+        _pinchFramePending = true;
+        window.RequestAnimationFrame(OnPinchZoomFrame);
+    }
+
+
+    /// <summary>
+    /// Eases toward the pinch target in proportion to the time left after the latest input.
+    /// </summary>
+    private void OnPinchZoomFrame(TimeSpan time)
+    {
+        _pinchFramePending = false;
+        if (_pinchTarget is not { } target) return;
+
+        if (!IsInteractive || !IsEffectivelyEnabled || FeatureManager.IsZoomLocked()
+            || _pinchFactor != ZoomFactor || TopLevel.GetTopLevel(this) is not { } window)
+        {
+            _pinchTarget = null;
+            return;
+        }
+
+        var now = Stopwatch.GetTimestamp();
+        var elapsed = Stopwatch.GetElapsedTime(_pinchFrameTime, now).TotalMilliseconds;
+        var remaining = PINCH_ZOOM_DURATION_MS - Stopwatch.GetElapsedTime(_pinchInputTime, now).TotalMilliseconds;
+        _pinchFrameTime = now;
+
+        if (remaining <= 0 || target == ZoomFactor)
+        {
+            _pinchTarget = null;
+            _ = ApplyZoomAtPoint(target, _pinchAnchor, requestRerender: true);
+            return;
+        }
+
+        // Interpolate ratios so zooming in and out feel equally fast.
+        var progress = 1 - Math.Pow(remaining / (remaining + elapsed), 2);
+        _pinchFactor = ZoomFactor * Math.Pow(target / ZoomFactor, progress);
+        _pinchFramePending = true;
+        window.RequestAnimationFrame(OnPinchZoomFrame);
+        _ = ApplyZoomAtPoint(_pinchFactor, _pinchAnchor, requestRerender: true);
     }
 
 
