@@ -183,14 +183,6 @@ public interface IShellProvider : IDisposable
 
 
     /// <summary>
-    /// Returns <c>true</c> if the current scroll event originates from a trackpad
-    /// (precise/continuous scrolling). Must be called during a scroll event handler.
-    /// Returns <c>false</c> for mouse wheel (discrete) events.
-    /// </summary>
-    bool HasPreciseScrollingDeltas() => false;
-
-
-    /// <summary>
     /// Detaches the OS IME from the window so it stops claiming keystrokes. Avalonia attaches its
     /// own context when a text field takes focus, so there is no attach counterpart.
     /// </summary>

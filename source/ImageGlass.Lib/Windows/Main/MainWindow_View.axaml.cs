@@ -472,9 +472,11 @@ public partial class MainWindowView : PhControl
     }
 
 
+    /// <summary>
+    /// Applies the configured wheel action. Browsing and preset zoom require a full wheel step.
+    /// </summary>
     private async void PART_Viewer_ViewerMouseWheel(ViewerControl sender, ViewerMouseWheelEventArgs e)
     {
-        // get mouse wheel action from user settings
         if (!Core.Config.MouseWheelActions.TryGetValue(e.WheelEvent, out var wheelAction))
         {
             // fallback to the default action
@@ -484,22 +486,25 @@ public partial class MainWindowView : PhControl
         switch (wheelAction)
         {
             case MouseWheelAction.Zoom:
-                // respect a zoom feature lock (this path skips the RunApiAsync lock gate)
-                if (!FeatureManager.IsZoomLocked())
-                    _ = PART_Viewer.ZoomByDeltaToPoint(e.Delta, e.Position);
+                if (FeatureManager.IsZoomLocked()) break;
+                if (e.IsPartialStep && sender.ZoomLevels.Length > 0) break;
+
+                _ = sender.ZoomByDeltaToPoint(e.Delta, e.Position, useZoomLevels: true);
                 break;
 
             case MouseWheelAction.PanVertically:
                 if (!FeatureManager.IsPanLocked())
-                    PART_Viewer.PanTo(0, -e.Delta, e.Position);
+                    sender.PanTo(0, -e.Delta, e.Position);
                 break;
 
             case MouseWheelAction.PanHorizontally:
                 if (!FeatureManager.IsPanLocked())
-                    PART_Viewer.PanTo(-e.Delta, 0, e.Position);
+                    sender.PanTo(-e.Delta, 0, e.Position);
                 break;
 
             case MouseWheelAction.BrowseImages:
+                if (e.IsPartialStep) break;
+
                 if (e.Delta > 0) _ = await Core.API.RunApiAsync(API.IG_ViewPrevious);
                 else _ = await Core.API.RunApiAsync(API.IG_ViewNext);
                 break;

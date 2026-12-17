@@ -832,6 +832,7 @@ public partial class ViewerControl
     /// <param name="point">
     /// Client's cursor location to zoom into.
     /// </param>
+    /// <param name="requestRerender"><c>true</c> to redraw the viewer when the zoom changes.</param>
     /// <returns>
     ///   <list type="table">
     ///     <item><c>true</c> if the viewport is changed.</item>
@@ -840,7 +841,7 @@ public partial class ViewerControl
     /// </returns>
     public bool ZoomIn(Point? point = null, bool requestRerender = true)
     {
-        return ZoomByDeltaToPoint(Const.MOUSE_WHEEL_SCROLL_DELTA, point, requestRerender);
+        return ZoomByDeltaToPoint(Const.MOUSE_WHEEL_SCROLL_DELTA, point, requestRerender, useZoomLevels: true);
     }
 
 
@@ -850,6 +851,7 @@ public partial class ViewerControl
     /// <param name="point">
     /// Client's cursor location to zoom out.
     /// </param>
+    /// <param name="requestRerender"><c>true</c> to redraw the viewer when the zoom changes.</param>
     /// <returns>
     ///   <list type="table">
     ///     <item><c>true</c> if the viewport is changed.</item>
@@ -858,7 +860,7 @@ public partial class ViewerControl
     /// </returns>
     public bool ZoomOut(Point? point = null, bool requestRerender = true)
     {
-        return ZoomByDeltaToPoint(-Const.MOUSE_WHEEL_SCROLL_DELTA, point, requestRerender);
+        return ZoomByDeltaToPoint(-Const.MOUSE_WHEEL_SCROLL_DELTA, point, requestRerender, useZoomLevels: true);
     }
 
 
@@ -928,19 +930,19 @@ public partial class ViewerControl
     /// <param name="point">
     /// Client's cursor location to zoom out.
     /// </param>
+    /// <inheritdoc cref="ZoomIn" path="/param[@name='requestRerender']"/>
+    /// <param name="useZoomLevels"><c>true</c> to step through <see cref="ZoomLevels"/> when presets are available.</param>
     /// <returns>
     ///   <list type="table">
     ///     <item><c>true</c> if the viewport is changed.</item>
     ///     <item><c>false</c> if the viewport is unchanged.</item>
     ///   </list>
     /// </returns>
-    public bool ZoomByDeltaToPoint(double delta, Point? point = null, bool requestRerender = true)
+    public bool ZoomByDeltaToPoint(double delta, Point? point = null, bool requestRerender = true, bool useZoomLevels = false)
     {
         var newZoomFactor = _zooming.Factor;
-        var isZoomingByMouseWheel = Math.Abs(delta) == Const.MOUSE_WHEEL_SCROLL_DELTA;
 
-        // use zoom levels
-        if (ZoomLevels.Length > 0 && isZoomingByMouseWheel)
+        if (useZoomLevels && ZoomLevels.Length > 0)
         {
             var minZoomLevel = ZoomLevels[0];
             var maxZoomLevel = ZoomLevels[^1];

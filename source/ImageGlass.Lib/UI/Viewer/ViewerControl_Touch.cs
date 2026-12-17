@@ -16,17 +16,33 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+using Avalonia;
 using Avalonia.Input;
 using Avalonia.Input.GestureRecognizers;
+using Avalonia.Input.Raw;
 using ImageGlass.Common;
 using ImageGlass.Common.ServiceProviders;
 using ImageGlass.Common.Types;
 using ImageGlass.UI.Viewer.ZoomAndPan;
+using System;
 
 namespace ImageGlass.UI.Viewer;
 
 public partial class ViewerControl
 {
+    /// <summary>
+    /// Tracks the action selected by the first movement of a touchpad gesture.
+    /// </summary>
+    private enum TouchpadScroll
+    {
+        None,
+        Started,
+        Pan,
+        Zoom,
+    }
+
+
+    private TouchpadScroll _touchpadScroll;
     private PhPinchGestureRecognizer _pinchGesture = new();
 
 
@@ -54,6 +70,8 @@ public partial class ViewerControl
 
         // touchpad gestures
         PointerTouchPadGestureMagnify += ViewerControl_PointerTouchPadGestureMagnify; // pinch
+        PointerTouchPadWheelGestureStarted += ViewerControl_PointerTouchPadWheelGestureStarted;
+        PointerTouchPadWheelGestureEnded += ViewerControl_PointerTouchPadWheelGestureEnded;
     }
 
 
@@ -71,6 +89,9 @@ public partial class ViewerControl
 
         // touchpad gestures
         PointerTouchPadGestureMagnify -= ViewerControl_PointerTouchPadGestureMagnify; // pinch
+        PointerTouchPadWheelGestureStarted -= ViewerControl_PointerTouchPadWheelGestureStarted;
+        PointerTouchPadWheelGestureEnded -= ViewerControl_PointerTouchPadWheelGestureEnded;
+        _touchpadScroll = TouchpadScroll.None;
     }
 
 
@@ -130,6 +151,80 @@ public partial class ViewerControl
         }
 
         e.Handled = true;
+    }
+
+
+    /// <summary>
+    /// Resets the wheel step and waits for the first scroll delta to determine the gesture.
+    /// </summary>
+    private void ViewerControl_PointerTouchPadWheelGestureStarted(object? sender, PointerTouchPadWheelGestureStartedEventArgs e)
+    {
+        _touchpadScroll = TouchpadScroll.Started;
+        _wheelRemainder = 0;
+    }
+
+
+    /// <summary>
+    /// Clears the selected action when the touchpad gesture ends or is canceled.
+    /// </summary>
+    private void ViewerControl_PointerTouchPadWheelGestureEnded(object? sender, PointerTouchPadWheelGestureEndedEventArgs e)
+    {
+        _touchpadScroll = TouchpadScroll.None;
+    }
+
+
+    /// <summary>
+    /// Pans on horizontal swipes and zooms on vertical swipes. Returns <c>false</c> for mouse wheel input.
+    /// </summary>
+    private bool TryHandleTouchpadScroll(PointerWheelEventArgs e, Point position)
+    {
+        var delta = e.Delta;
+        var isHorizontal = Math.Abs(delta.X) > Math.Abs(delta.Y) * 1.5;
+
+        // Keep the same action through diagonal movement when the platform reports gesture boundaries.
+        if (_touchpadScroll == TouchpadScroll.Started)
+        {
+            _touchpadScroll = isHorizontal ? TouchpadScroll.Pan : TouchpadScroll.Zoom;
+        }
+
+        if (_touchpadScroll == TouchpadScroll.Pan
+            || (_touchpadScroll == TouchpadScroll.None && isHorizontal))
+        {
+            if (!FeatureManager.IsPanLocked())
+            {
+                _ = PanTo(delta.X * -50, delta.Y * -50, position);
+            }
+
+            return true;
+        }
+
+
+        // Momentum may continue a pan but must never zoom or change photos.
+        if (e.IsInertial) return true;
+
+        if (_touchpadScroll == TouchpadScroll.None)
+        {
+            var isContinuous = e.PlatformDeltaInfo.Unit switch
+            {
+                PointerWheelPlatformDeltaUnit.Pixels => true,
+                PointerWheelPlatformDeltaUnit.Lines => false,
+                PointerWheelPlatformDeltaUnit.Detents => false,
+                PointerWheelPlatformDeltaUnit.Value120 => false,
+                PointerWheelPlatformDeltaUnit.Pages => false,
+
+                // XInput2 and older event sources do not identify the device.
+                _ => delta.Y != Math.Truncate(delta.Y),
+            };
+
+            if (!isContinuous) return false;
+        }
+
+        if (!FeatureManager.IsZoomLocked())
+        {
+            _ = ZoomByDeltaToPoint(delta.Y * 70, position);
+        }
+
+        return true;
     }
 
 

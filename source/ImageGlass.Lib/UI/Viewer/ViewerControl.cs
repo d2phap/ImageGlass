@@ -19,6 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using ImageGlass.Common;
@@ -46,6 +47,9 @@ public partial class ViewerControl : PhControl
 
     // completes once the current photo is painted; null when nothing is pending
     internal TaskCompletionSource? _firstDrawTcs;
+
+    private MouseWheelEvent _lastWheelEvent;
+    private int _wheelRemainder;
 
     private Point? _lastMousePanPoint = null; // mouse panning
     private Point? _lockZoomSavedSrcPoint; // saved pan position for LockZoom
@@ -159,6 +163,7 @@ public partial class ViewerControl : PhControl
         Core.ColorProfileChanged -= Core_ColorProfileChanged;
 
         UnregisterTouchGestures();
+        _wheelRemainder = 0;
 
         // suppress the default way to open context menu
         RemoveHandler(ContextRequestedEvent, OnContextMenuRequested);
@@ -459,41 +464,49 @@ public partial class ViewerControl : PhControl
     }
 
 
+    /// <summary>
+    /// Handles touchpad gestures and forwards mouse wheel input to <see cref="ViewerMouseWheel"/>.
+    /// </summary>
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
+        if (!IsInteractive || e.Delta == default) return;
 
-        var delta = e.Delta.Y;
-        var deltaAbs = Math.Abs(delta);
+        e.Handled = true;
+
         var position = e.GetPosition(this);
-        var isPreciseScrolling = Core.ShellProvider?.HasPreciseScrollingDeltas() ?? false;
-        var isUsingTouchpad = isPreciseScrolling || deltaAbs != 1;
-
-        // Touchpad scrolling — keep existing behavior
-        if (isUsingTouchpad)
+        if (TryHandleTouchpadScroll(e, position))
         {
-            // horizontal component dominates -> horizontal pan gesture
-            var isScrollingHorz = Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y) * 1.5;
-
-            // Scroll Left/Right: Pan horizontally
-            if (isScrollingHorz)
-            {
-                // this touchpad path skips the RunApiAsync lock gate, so check the pan lock here
-                if (!FeatureManager.IsPanLocked()) PanTo(e.Delta.X * -50, e.Delta.Y * -50, position);
-                return;
-            }
-
-            // Scroll Up/Down: Zoom
-            delta *= 70;
-            if (!FeatureManager.IsZoomLocked()) _ = ZoomByDeltaToPoint(delta, position);
+            _wheelRemainder = 0;
             return;
         }
 
-        // Mouse wheel — raise event for external dispatch
-        delta *= Const.MOUSE_WHEEL_SCROLL_DELTA;
         var wheelEvent = GetMouseWheelEvent(e.KeyModifiers);
+        var delta = e.Delta.Y * Const.MOUSE_WHEEL_SCROLL_DELTA;
+        var isPartialStep = false;
 
-        ViewerMouseWheel?.Invoke(this, new ViewerMouseWheelEventArgs(e, wheelEvent, delta, position));
+        // High-resolution wheels can split one notch across several messages.
+        if (e.PlatformDeltaInfo.Unit == PointerWheelPlatformDeltaUnit.Value120)
+        {
+            if (_lastWheelEvent != wheelEvent || _wheelRemainder * delta < 0)
+            {
+                _wheelRemainder = 0;
+            }
+
+            _lastWheelEvent = wheelEvent;
+            _wheelRemainder += (int)Math.Round(delta);
+            isPartialStep = Math.Abs(_wheelRemainder) < Const.MOUSE_WHEEL_SCROLL_DELTA;
+            _wheelRemainder %= Const.MOUSE_WHEEL_SCROLL_DELTA;
+        }
+        else
+        {
+            _wheelRemainder = 0;
+        }
+
+        ViewerMouseWheel?.Invoke(this, new ViewerMouseWheelEventArgs(e, wheelEvent, delta, position)
+        {
+            IsPartialStep = isPartialStep,
+        });
     }
 
 

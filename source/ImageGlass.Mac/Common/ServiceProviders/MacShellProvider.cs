@@ -253,12 +253,6 @@ internal class MacShellProvider : PhDisposable, IShellProvider
     /// <summary>
     /// <inheritdoc/>
     /// </summary>
-    public bool HasPreciseScrollingDeltas() => MacEventApi.HasPreciseScrollingDeltas();
-
-
-    /// <summary>
-    /// <inheritdoc/>
-    /// </summary>
     public void PreventSleep(string reason) => MacPowerApi.PreventSleep(reason);
 
 
