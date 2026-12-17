@@ -98,22 +98,24 @@ Primarily a photo viewer, ImageGlass offers a wide array of features geared towa
 <br/>
 
 
-## Plugins & Tools
+## Plugins & Tools (https://imageglass.org/plugins)
 Extend ImageGlass with codec plugins that open more image formats, and with tools that work alongside it.
 
 
-| Plugin | Author | Description | Platforms |
-| :--- | :--- | :--- | :--- |
-| [AVIF Codec](https://github.com/aplefull/imageglass-avif-plugin) | [aplefull](https://github.com/aplefull) | Opens still and animated `.avif` files, using libavif, dav1d and libyuv | Windows, macOS, Linux |
-| [WIC Codec](https://github.com/d2phap/wic-imageglass-plugin) | [d2phap](https://github.com/d2phap) | Brings the Windows Imaging Component in as a native codec, including JPEG XR (`.jxr`, `.hdp`, `.wdp`) | Windows |
-| [APNG Codec](https://github.com/d2phap/apng-imageglass-plugin) | [d2phap](https://github.com/d2phap) | Plays animated `.apng` files | Windows, macOS, Linux |
-| [ITHMB Codec](https://github.com/B67687/Imageglass-Ithmb-Plugin) | [B67687](https://github.com/B67687) | Decodes `.ithmb` thumbnail files using [Ithmb-Codec](https://github.com/B67687/Ithmb-Codec) | Windows, macOS, Linux |
+| Plugin | Description | Platforms |
+| :--- | :--- | :--- |
+| [JPEG XL Codec](https://github.com/mtp-lac/jxl-rs_ig) | A jxl-rs plugin for ImageGlass | Windows, macOS, Linux |
+| [TLG Codec](https://github.com/MIYAKOsuki/TLGCodec-for-ImageGlass) | A native TLG5/TLG6 image decoder plugin, enabling direct viewing of Kirikiri TLG images (`.tlg`, `.tlg5`, `.tlg6`) | Windows |
+| [AVIF Codec](https://github.com/aplefull/imageglass-avif-plugin) | Opens still and animated `.avif` files, using libavif, dav1d and libyuv | Windows, macOS, Linux |
+| [WIC Codec](https://github.com/d2phap/wic-imageglass-plugin) | Brings the Windows Imaging Component in as a native codec, including JPEG XR (`.jxr`, `.hdp`, `.wdp`) | Windows |
+| [APNG Codec](https://github.com/d2phap/apng-imageglass-plugin) | Plays animated `.apng` files | Windows, macOS, Linux |
+| [ITHMB Codec](https://github.com/B67687/Imageglass-Ithmb-Plugin) | Decodes `.ithmb` thumbnail files using [Ithmb-Codec](https://github.com/B67687/Ithmb-Codec) | Windows, macOS, Linux |
 
 
-| Tool | Author | Description | Platforms |
-| :--- | :--- | :--- | :--- |
-| [ExifGlass](https://github.com/d2phap/ExifGlass) | [d2phap](https://github.com/d2phap) | Reads the camera settings, lens, location, and color profile in any photo | Windows, macOS, Linux |
-| [FewerPhotos](https://imageglass.org/fewerphotos) | [d2phap](https://github.com/d2phap) | Cleans up the photo folders you already have: duplicates, blurry shots, and sorting by date | Windows, macOS |
+| Tool | Description | Platforms |
+| :--- | :--- | :--- |
+| [ExifGlass](https://github.com/d2phap/ExifGlass) | Reads, edits the AI prompts, camera settings, location, and color profile in any photo | Windows, macOS, Linux |
+| [FewerPhotos](https://imageglass.org/fewerphotos) | Cleans up the photo folders you already have: duplicates, blurry shots, and sorting by date | Windows, macOS |
 
 👉 Browse the [plugins](https://imageglass.org/plugins) and [tools](https://imageglass.org/tools), or build your own with [ImageGlass.SDK](https://imageglass.org/docs/codec-plugins).
 
@@ -121,14 +123,9 @@ Extend ImageGlass with codec plugins that open more image formats, and with tool
 
 
 ## System Requirements
-**Version 10**
 - Windows 10/11 x64 or arm64, version 1809 (build 17763) or later
 - macOS 14+, Apple Silicon arm64
 - Linux Desktop X11 x64: Ubuntu 20.04+, Linux Mint 20+, Debian 11+, Fedora 30+, RHEL/Alma/Rocky 9+,...
-
-**Version 9**
-- Windows 10/11 x64 or arm64, version 1809 (build 17763) or later
-- Optional: [WebView2 Runtime 64-bit v119.0.2151 or later](https://go.microsoft.com/fwlink/p/?LinkId=2124703)
 
 <br/>
 
@@ -141,10 +138,6 @@ The `develop` branch contains the latest commits, while the `prod` branch holds 
 - VS Code for macOS, Linux build
 - Run a task from VS Code to build, publish, or pack the app
   + Note: for debug builds, copy the contents of `source/__assets/__app/` into the build output folder, beside the ImageGlass executable, before launching it.
-
-**Version 9**: Located in `v9` folder
-- Visual Studio 2026 on Windows 11
-- VS Code for `WebUI`
 
 <br/>
 
