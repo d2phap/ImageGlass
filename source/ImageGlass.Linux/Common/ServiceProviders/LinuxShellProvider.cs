@@ -29,6 +29,10 @@ namespace ImageGlass.Linux.Common.ServiceProviders;
 
 internal class LinuxShellProvider : PhDisposable, IShellProvider
 {
+    public IDisposable? WatchTouchpadPinch(IPlatformHandle window, Action<Point, double> onPinch)
+        => window.HandleDescriptor == "XID" ? X11PinchListener.TryCreate(window.Handle, onPinch) : null;
+
+
     private static readonly string _desktopFileId = $"imageglass.desktop";
 
 
