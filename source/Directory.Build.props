@@ -1,12 +1,12 @@
 <Project>
   <PropertyGroup>
     <!-- Central app version: change ONLY here to update all platform projects -->
-    <IgVersion>10.1.0.1214</IgVersion>
+    <IgVersion>10.1.0.1215</IgVersion>
     <IgReleaseType>beta</IgReleaseType>
     <IgUpdateChannel>beta</IgUpdateChannel>
 
     <!-- App bundle version. Leave empty to derive from IgVersion -->
     <IgBundleShortVersion>10.1.0</IgBundleShortVersion>
-    <IgBundleBuild>1214</IgBundleBuild>
+    <IgBundleBuild>1215</IgBundleBuild>
   </PropertyGroup>
 </Project>

@@ -28,11 +28,33 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Windows.Win32;
 
 namespace ImageGlass.Win32.Common.ServiceProviders;
 
 public partial class Win32FileSearchProvider : FileSearchProvider
 {
+    /// <summary>
+    /// Uses Windows logical ordering for both file names and directory paths.
+    /// </summary>
+    protected override IComparer<string?> CreateNameComparer(bool ascending, bool isFileName)
+    {
+        return Comparer<string?>.Create(ascending ? CompareNames : (x, y) => CompareNames(y, x));
+    }
+
+
+    /// <summary>
+    /// Compares names with <c>StrCmpLogicalW</c>, placing nulls first.
+    /// </summary>
+    private static int CompareNames(string? x, string? y)
+    {
+        if (x == y) return 0;
+        if (x is null) return -1;
+        if (y is null) return 1;
+
+        return PInvoke.StrCmpLogical(x, y);
+    }
+
 
     /// <summary>
     /// Searches files from the provided directories, following these steps:

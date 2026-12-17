@@ -321,6 +321,10 @@ public partial class PhotoManager
     /// </summary>
     private void ProcessPendingAdds()
     {
+        // A debounced callback can outlive the search provider during shutdown.
+        var searchProvider = Core.FileSearchProvider;
+        if (searchProvider is null || IsDisposed) return;
+
         // drain queue into a HashSet for O(1) dedup
         var newFilesSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         while (_pendingAdds.TryDequeue(out var path))
@@ -370,10 +374,14 @@ public partial class PhotoManager
         combinedList.AddRange(currentPaths);
         combinedList.AddRange(newFiles);
 
-        var sortedList = FileSearchProvider.SortFiles(combinedList, options).ToList();
+        var sortedList = searchProvider.SortFiles(combinedList, options).ToList();
 
-        // insert each new file at its sorted position
-        foreach (var filePath in newFiles)
+        // Each final index assumes that earlier files in the batch are already in place.
+        var insertionOrder = BHelper.OS == OSType.Windows && options.OrderBy == ImageOrderBy.Name && newFiles.Count > 1
+            ? sortedList.Where(newFilesSet.Contains)
+            : newFiles;
+
+        foreach (var filePath in insertionOrder)
         {
             var insertIndex = sortedList.IndexOf(filePath);
 

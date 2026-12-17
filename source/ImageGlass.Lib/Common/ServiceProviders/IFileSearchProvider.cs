@@ -19,6 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 using ImageGlass.Common.ServiceProviders.FileSearchService;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace ImageGlass.Common.ServiceProviders;
@@ -41,6 +42,12 @@ public interface IFileSearchProvider : IDisposable
     /// Cancels the ongoing file searching operation.
     /// </summary>
     void CancelSearching();
+
+
+    /// <summary>
+    /// Sorts file paths using the configured loading order and the platform's name comparer.
+    /// </summary>
+    IOrderedEnumerable<string> SortFiles(IEnumerable<string> fileList, FileSearchOptions options);
 
 
 }

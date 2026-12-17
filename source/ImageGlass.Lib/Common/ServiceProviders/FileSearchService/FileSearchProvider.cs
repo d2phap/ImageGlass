@@ -217,14 +217,36 @@ public partial class FileSearchProvider() : PhDisposable, IFileSearchProvider
 
 
     /// <summary>
+    /// Creates a natural comparer for file names or directory paths.
+    /// </summary>
+    protected virtual IComparer<string?> CreateNameComparer(bool ascending, bool isFileName)
+    {
+        return new StringNaturalComparer(ascending, StringComparison.OrdinalIgnoreCase,
+            isFileName && _compareExtensionLast, _nameCollation);
+    }
+
+
+    /// <summary>
+    /// Gets the name comparers for the requested sort direction and folder grouping.
+    /// </summary>
+    private (IComparer<string?> FileName, IComparer<string?> Directory) GetNameComparers(FileSearchOptions options)
+    {
+        var ascending = options.OrderType == ImageOrderType.Asc;
+        var filePathComparer = CreateNameComparer(ascending, isFileName: true);
+        var dirPathComparer = options.GroupByDir
+            ? CreateNameComparer(ascending, isFileName: false)
+            : Comparer<string?>.Create((_, _) => 0);
+
+        return (filePathComparer, dirPathComparer);
+    }
+
+
+    /// <summary>
     /// Sorts a collection of filesystem entries based on provided criteria.
     /// </summary>
-    private static IOrderedEnumerable<FileSearchEntry> SortEntries(IEnumerable<FileSearchEntry> fileList, FileSearchOptions options)
+    private IOrderedEnumerable<FileSearchEntry> SortEntries(IEnumerable<FileSearchEntry> fileList, FileSearchOptions options)
     {
-        var filePathComparer = new StringNaturalComparer(options.OrderType == ImageOrderType.Asc, StringComparison.OrdinalIgnoreCase, _compareExtensionLast, _nameCollation);
-        var dirPathComparer = options.GroupByDir
-            ? new StringNaturalComparer(options.OrderType == ImageOrderType.Asc, StringComparison.OrdinalIgnoreCase, collation: _nameCollation)
-            : (IComparer<string?>)Comparer<string>.Create((a, b) => 0);
+        var (filePathComparer, dirPathComparer) = GetNameComparers(options);
         var query = fileList.OrderBy(f => Path.GetDirectoryName(f.FilePath), dirPathComparer);
 
         if (options.OrderBy == ImageOrderBy.Random)
@@ -254,18 +276,10 @@ public partial class FileSearchProvider() : PhDisposable, IFileSearchProvider
     /// <summary>
     /// Sorts a collection of image file paths based on provided criteria.
     /// </summary>
-    public static IOrderedEnumerable<string> SortFiles(IEnumerable<string> fileList, FileSearchOptions options)
+    public IOrderedEnumerable<string> SortFiles(IEnumerable<string> fileList, FileSearchOptions options)
     {
         var query = fileList;
-
-
-        // Gets the file path comparer.
-        var filePathComparer = new StringNaturalComparer(options.OrderType == ImageOrderType.Asc, StringComparison.OrdinalIgnoreCase, _compareExtensionLast, _nameCollation);
-
-        // Gets the directory path comparer.
-        var dirPathComparer = options.GroupByDir
-            ? new StringNaturalComparer(options.OrderType == ImageOrderType.Asc, StringComparison.OrdinalIgnoreCase, collation: _nameCollation)
-            : (IComparer<string?>)Comparer<string>.Create((a, b) => 0);
+        var (filePathComparer, dirPathComparer) = GetNameComparers(options);
 
 
         // sort by FileSize

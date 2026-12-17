@@ -51,6 +51,7 @@ SHChangeNotify
 SHFileOperation
 FO_DELETE
 FILEOPERATION_FLAGS
+StrCmpLogicalW
 
 GetNamedPipeClientProcessId
 
