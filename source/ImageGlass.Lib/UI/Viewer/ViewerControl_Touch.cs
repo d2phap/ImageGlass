@@ -214,6 +214,23 @@ public partial class ViewerControl
         }
 
 
+        if (e.PlatformDeltaInfo.Format == KnownPointerWheelPlatformDeltaFormats.Win32
+            && e.PlatformDeltaInfo.Unit == PointerWheelPlatformDeltaUnit.Value120)
+        {
+            // Windows sends a pinch as Ctrl+wheel, so check the device before dispatching shortcuts.
+            var isTouchpad = Core.ShellProvider?.IsTouchpadScroll()
+                ?? (e.KeyModifiers == KeyModifiers.None && delta.Y != Math.Truncate(delta.Y));
+
+            if (!isTouchpad) return e.IsInertial;
+
+            if (!FeatureManager.IsZoomLocked())
+            {
+                _ = ZoomByDeltaToPoint(delta.Y * 70, position);
+            }
+
+            return true;
+        }
+
         if (_touchpadScroll == TouchpadScroll.None)
         {
             var isContinuous = e.PlatformDeltaInfo.Unit switch

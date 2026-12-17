@@ -37,6 +37,12 @@ CreateIconIndirect
 CreateBitmap
 
 
+GetModuleHandle
+GetProcAddress
+GetCurrentInputMessageSource
+RegisterTouchpadCapableThread
+
+
 SystemParametersInfo
 SYSTEM_PARAMETERS_INFO_ACTION
 

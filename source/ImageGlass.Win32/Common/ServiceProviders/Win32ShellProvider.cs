@@ -427,6 +427,12 @@ public class Win32ShellProvider : PhDisposable, IShellProvider
     /// <summary>
     /// <inheritdoc/>
     /// </summary>
+    public bool? IsTouchpadScroll() => Win32WindowApi.IsTouchpadScroll();
+
+
+    /// <summary>
+    /// <inheritdoc/>
+    /// </summary>
     public void DetachIme(nint windowHandle) => Win32ImeApi.DetachIme(windowHandle);
 
 

@@ -33,6 +33,12 @@ public interface IShellProvider : IDisposable
 
 
     /// <summary>
+    /// Identifies touchpad wheel messages, or returns <c>null</c> when the device is unknown.
+    /// </summary>
+    bool? IsTouchpadScroll() => null;
+
+
+    /// <summary>
     /// Supplies native touchpad pinch ratios and window-relative pixel positions
     /// on platforms where Avalonia does not raise magnify events.
     /// </summary>

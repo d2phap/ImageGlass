@@ -20,6 +20,7 @@ using System;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
+using Windows.Win32.UI.Input;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace ImageGlass.Win32.Common;
@@ -39,7 +40,36 @@ public static class Win32WindowApi
     private const int BUILD_DARK_TITLE_BAR = 17763;
     private const int BUILD_DARK_TITLE_BAR_MOVED = 18985;
 
+    private static readonly bool _canIdentifyTouchpad = !PInvoke.GetProcAddress(
+        PInvoke.GetModuleHandle("user32.dll"), nameof(PInvoke.RegisterTouchpadCapableThread)).IsNull;
+
     private static HICON _blankIcon;
+
+
+    /// <summary>
+    /// Identifies the device that generated the current wheel message.
+    /// </summary>
+    public static bool? IsTouchpadScroll()
+    {
+        // Windows reports touchpads as mice unless the calling thread opts in.
+        if (!_canIdentifyTouchpad || !PInvoke.RegisterTouchpadCapableThread(true)) return null;
+
+        try
+        {
+            if (!PInvoke.GetCurrentInputMessageSource(out var source)) return null;
+
+            return source.deviceType switch
+            {
+                INPUT_MESSAGE_DEVICE_TYPE.IMDT_TOUCHPAD => true,
+                INPUT_MESSAGE_DEVICE_TYPE.IMDT_MOUSE => false,
+                _ => null,
+            };
+        }
+        finally
+        {
+            _ = PInvoke.RegisterTouchpadCapableThread(false);
+        }
+    }
 
 
     /// <summary>
