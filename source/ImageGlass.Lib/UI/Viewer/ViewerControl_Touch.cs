@@ -184,6 +184,10 @@ public partial class ViewerControl
     }
 
 
+    private static bool IsX11DeviceScroll(PointerWheelEventArgs e)
+        => e.PlatformDeltaInfo is { Format: "X11", Unit: PointerWheelPlatformDeltaUnit.DeviceUnits };
+
+
     /// <summary>
     /// Pans on horizontal swipes and zooms on vertical swipes. Returns <c>false</c> for mouse wheel input.
     /// </summary>
@@ -220,7 +224,11 @@ public partial class ViewerControl
                 PointerWheelPlatformDeltaUnit.Value120 => false,
                 PointerWheelPlatformDeltaUnit.Pages => false,
 
-                // XInput2 and older event sources do not identify the device.
+                // XInput2 can deliver the same scroll as fractional or whole
+                // notches. Route both through the configured wheel action.
+                PointerWheelPlatformDeltaUnit.DeviceUnits when IsX11DeviceScroll(e) => false,
+
+                // Older event sources do not identify the device.
                 _ => delta.Y != Math.Truncate(delta.Y),
             };
 
@@ -230,11 +238,7 @@ public partial class ViewerControl
 
         if (!FeatureManager.IsZoomLocked())
         {
-            // Apply native momentum just like finger movement. Equal scroll distances
-            // should give the same zoom even when the OS coalesces several events.
-            var scalePerUnit = 1 + 70 / (ZoomInfo.MAX_ZOOM_SPEED - ZoomSpeed + 1);
-            var factor = _zooming.Factor * Math.Pow(scalePerUnit, delta.Y);
-            _ = ApplyZoomAtPoint(Math.Clamp(factor, MinZoom, MaxZoom), position, requestRerender: true);
+            ZoomByScrollDistance(delta.Y, position);
         }
 
         return true;

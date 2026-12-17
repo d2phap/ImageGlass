@@ -487,12 +487,7 @@ public partial class MainWindowView : PhControl
         {
             case MouseWheelAction.Zoom:
                 if (FeatureManager.IsZoomLocked()) break;
-                // Smooth zoom already accounts for the entire delta.
-                var steps = sender.ZoomLevels.Length > 0 ? e.StepCount : 1;
-                for (var i = 0; i < steps; i++)
-                {
-                    if (!sender.ZoomByDeltaToPoint(e.Delta, e.Position, useZoomLevels: true)) break;
-                }
+                sender.ZoomByWheel(e);
                 break;
 
             case MouseWheelAction.PanVertically:
