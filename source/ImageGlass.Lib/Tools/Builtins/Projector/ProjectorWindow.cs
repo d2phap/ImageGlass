@@ -434,7 +434,7 @@ public sealed class ProjectorWindow : PhWindow
     /// </summary>
     private void PlaceOnScreen(Screen screen)
     {
-        var workArea = screen.GetActualWorkingArea();
+        var workArea = screen.WorkingArea;
         var pixelWidth = (int)(workArea.Width * NORMAL_SIZE_RATIO);
         var pixelHeight = (int)(workArea.Height * NORMAL_SIZE_RATIO);
 
@@ -452,7 +452,7 @@ public sealed class ProjectorWindow : PhWindow
     /// </summary>
     private void PlaceInTile(Screen screen, ProjectorTile tile)
     {
-        var bounds = tile.Layout.GetCellBounds(screen.GetActualWorkingArea(), tile.Cell);
+        var bounds = tile.Layout.GetCellBounds(screen.WorkingArea, tile.Cell);
         Position = bounds.Position;
 
         // apply screen scaling

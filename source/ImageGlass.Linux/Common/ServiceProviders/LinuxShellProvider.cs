@@ -317,15 +317,6 @@ internal class LinuxShellProvider : PhDisposable, IShellProvider
     /// <summary>
     /// <inheritdoc/>
     /// </summary>
-    public PixelRect GetScreenWorkingArea(Screen screen)
-    {
-        return LinuxScreenApi.GetWorkingArea(screen.Bounds) ?? screen.WorkingArea;
-    }
-
-
-    /// <summary>
-    /// <inheritdoc/>
-    /// </summary>
     public Size? GetScreenPhysicalSize(Screen screen) => LinuxScreenApi.GetPhysicalSize(screen.Bounds);
 
 

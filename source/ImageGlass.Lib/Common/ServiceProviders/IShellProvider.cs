@@ -177,13 +177,6 @@ public interface IShellProvider : IDisposable
 
 
     /// <summary>
-    /// Gets the work area the window manager keeps for <paramref name="screen"/> alone, in desktop pixels.
-    /// Default: <see cref="Screen.WorkingArea"/>; read it through <c>Screen.GetActualWorkingArea()</c>.
-    /// </summary>
-    PixelRect GetScreenWorkingArea(Screen screen) => screen.WorkingArea;
-
-
-    /// <summary>
     /// Gets the physical size of <paramref name="screen"/> in millimetres; <c>null</c> when the monitor does not report it.
     /// </summary>
     Size? GetScreenPhysicalSize(Screen screen) => null;

@@ -16,7 +16,6 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-using Avalonia;
 using Avalonia.Platform;
 
 namespace ImageGlass.Common.Extensions;
@@ -25,16 +24,6 @@ public static class Screen_Exts
 {
     extension(Screen screen)
     {
-        /// <summary>
-        /// Gets the work area of the screen. Read it here, never from <see cref="Screen.WorkingArea"/>,
-        /// which Linux reports clipped by the panels of other monitors.
-        /// </summary>
-        public PixelRect GetActualWorkingArea()
-        {
-            return Core.ShellProvider?.GetScreenWorkingArea(screen) ?? screen.WorkingArea;
-        }
-
-
         /// <summary>
         /// Gets the device pixels per physical inch, whatever the scale setting; <c>null</c> when the monitor reports no size.
         /// </summary>
