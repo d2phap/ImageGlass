@@ -358,13 +358,11 @@ public partial class MainWindow : PhWindow
 
     private async Task SaveConfigOnClosingAsync()
     {
-        // hide the open windows
+        // On Windows, Hide() can change FullScreen back to Maximized (#2526).
+        var taskConfig = CaptureAndSaveConfigAsync();
+
         Hide();
         App.SettingsWindow?.Hide();
-
-
-        // save config to file
-        var taskConfig = CaptureAndSaveConfigAsync();
 
 
         // keep our clipboard data after exit; flushing data we don't own fails, and Avalonia retries that for ~1 s
