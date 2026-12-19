@@ -28,7 +28,7 @@ Built enterprise-ready, ImageGlass Pro supports managed deployment through prese
 
 <br/>
 
-[![ImageGlass 10](https://github.com/user-attachments/assets/ca49c1be-4ab6-4714-b23b-8b094b5eda90)](https://imageglass.org/news/introducing-imageglass-10-rebuilt-for-speed-and-cross-platform-support-107)
+[![ImageGlass 10](https://github.com/user-attachments/assets/ca49c1be-4ab6-4714-b23b-8b094b5eda90)](https://imageglass.org/news/announcing-imageglass-10-1-6x-faster-photo-processing-new-printing-and-projector-tool-115)
 
 </div>
 
@@ -83,14 +83,15 @@ Primarily a photo viewer, ImageGlass offers a wide array of features geared towa
 - Color management and basic HDR support
 - Different cursor-precise zoom modes with flexible image interpolations
 - Different window modes: Frameless, Window Fit, Full screen
-- Built-in Tools: Rotate, Flip, Crop, Resize, Color Picker, Frame Navigation, Lossless compression...
+- Advanced printing with multiframes and layout support
+- Built-in Tools: Rotate, Flip, Crop, Resize, Color Picker, Frame Navigation, Lossless compression, Projector...
 - EXIF metadata viewing through the [ExifGlass tool](https://github.com/d2phap/ExifGlass)
 - Touch gestures for zoom and pan
 - Themes, layouts, and custom hotkeys
 - Custom action binding for toolbar, mouse...
 - [Plugins](https://imageglass.org/plugins) and [external tools](https://imageglass.org/tools) support via [ImageGlass.SDK](https://github.com/ImageGlass/SDK)
 - Managed deployment with [preset app config](https://imageglass.org/docs/app-configs), admin-locked settings, and feature lock, for all platforms and packages (Available for Pro only)
-- Windows: Explorer sort order support
+- Windows: Follow sort order of Windows Explorer, Directory Opus and Tablacus
 - Windows: Custom file type icon pack (Not available for Store release)
 
 👉 Visit https://imageglass.org/docs/features to explore all features of ImageGlass.
