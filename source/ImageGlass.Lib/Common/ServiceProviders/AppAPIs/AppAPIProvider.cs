@@ -3264,6 +3264,7 @@ public partial class AppAPIProvider
             ToolRegistry.SaveToolSettings(currentTool);
         }
         ToolHost.CloseCurrentTool();
+        Core.Config.LastOpenedTool = "";
     }
 
 
