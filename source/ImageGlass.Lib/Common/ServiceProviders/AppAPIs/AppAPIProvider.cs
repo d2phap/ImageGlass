@@ -1851,7 +1851,9 @@ public partial class AppAPIProvider
         {
             try
             {
-                var args = BHelper.BuildExeArgList(app.Executable, app.Argument,
+                // resolve %VAR% tokens, quotes and shortcuts the same way as external tools
+                var exe = BHelper.ResolvePath(app.Executable);
+                var args = BHelper.BuildExeArgList(exe, app.Argument,
                     BHelper.GetRealPlatformPath(filePath));
 
                 var result = await BHelper.RunExeCmd(args.Executable, args.Args, false, true);
