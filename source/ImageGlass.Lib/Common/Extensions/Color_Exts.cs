@@ -233,7 +233,8 @@ public static class Color_Exts
     /// </summary>
     public static double[] ToCmyk(this Color c)
     {
-        if (c.R == 0 && c.G == 0 && c.B == 0) return [0, 0, 0, 1, 0];
+        var alpha = Math.Round(c.A / 255f, 2);
+        if (c.R == 0 && c.G == 0 && c.B == 0) return [0, 0, 0, 100, alpha];
 
         var black = Math.Min(1.0 - (c.R / 255.0), Math.Min(1.0 - (c.G / 255.0), 1.0 - (c.B / 255.0)));
         var cyan = (1.0 - (c.R / 255.0) - black) / (1.0 - black);
@@ -244,7 +245,6 @@ public static class Color_Exts
         var _m = (int)Math.Round(magenta * 100);
         var _y = (int)Math.Round(yellow * 100);
         var _k = (int)Math.Round(black * 100);
-        var alpha = (double)Math.Round(c.A / 255f, 2);
 
         return [_c, _m, _y, _k, alpha];
     }

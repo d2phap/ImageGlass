@@ -49,20 +49,11 @@ public static class Rect_Exts
 
 
         /// <summary>
-        /// Determines if two rectangles overlap in a 2D space.
+        /// Checks whether two nonempty rectangles overlap or touch.
         /// </summary>
         public bool IntersectsWith(Rect rect2)
         {
-            if (rect.Width < 0f || rect2.Width < 0f) return false;
-
-            if (rect2.X <= rect.X + rect.Width
-                && rect2.X + rect2.Width >= rect.X
-                && rect2.Y <= rect.Y + rect.Height)
-            {
-                return rect2.Y + rect2.Height >= rect.Y;
-            }
-
-            return false;
+            return TryGetIntersection(rect, rect2, out _);
         }
 
 
@@ -80,14 +71,8 @@ public static class Rect_Exts
         /// </summary>
         public Rect GetIntersection(Rect rect2)
         {
-            if (!rect.IntersectsWith(rect2)) return rect;
-
-            var x = Math.Max(rect.X, rect2.X);
-            var y = Math.Max(rect.Y, rect2.Y);
-            var w = Math.Max(Math.Min(rect.X + rect.Width, rect2.X + rect2.Width) - x, 0);
-            var h = Math.Max(Math.Min(rect.Y + rect.Height, rect2.Y + rect2.Height) - y, 0);
-
-            return new Rect(x, y, w, h);
+            TryGetIntersection(rect, rect2, out var intersection);
+            return intersection;
         }
 
 
@@ -141,4 +126,21 @@ public static class Rect_Exts
     }
 
 
+    /// <summary>
+    /// Preserves the contact coordinates when a selection touches an image edge.
+    /// </summary>
+    private static bool TryGetIntersection(Rect first, Rect second, out Rect intersection)
+    {
+        intersection = default;
+        if (first.IsEmpty || second.IsEmpty) return false;
+
+        var left = Math.Max(first.X, second.X);
+        var top = Math.Max(first.Y, second.Y);
+        var width = Math.Min(first.Right, second.Right) - left;
+        var height = Math.Min(first.Bottom, second.Bottom) - top;
+        if (width < 0 || height < 0 || !double.IsFinite(width) || !double.IsFinite(height)) return false;
+
+        intersection = new Rect(left, top, width, height);
+        return true;
+    }
 }

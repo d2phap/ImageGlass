@@ -30,13 +30,15 @@ public static class Screen_Exts
         public double? GetPhysicalDpi()
         {
             var sizeMm = Core.ShellProvider?.GetScreenPhysicalSize(screen);
-            if (sizeMm is not { Width: > 0, Height: > 0 } size) return null;
+            var pixels = screen.Bounds.Size;
+            if (pixels.Width <= 0 || pixels.Height <= 0 || sizeMm is not { } size || size.IsEmpty) return null;
 
             // diagonals, so a rotated screen needs no axis matching
-            var pixelDiagonal = double.Hypot(screen.Bounds.Width, screen.Bounds.Height);
+            var pixelDiagonal = double.Hypot(pixels.Width, pixels.Height);
             var inchDiagonal = double.Hypot(size.Width, size.Height) / 25.4;
 
-            return pixelDiagonal / inchDiagonal;
+            var dpi = pixelDiagonal / inchDiagonal;
+            return double.IsFinite(dpi) && dpi > 0 ? dpi : null;
         }
     }
 }
