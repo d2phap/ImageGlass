@@ -41,7 +41,10 @@ public partial class FileSearchProvider() : PhDisposable, IFileSearchProvider
     private static readonly bool _compareExtensionLast = BHelper.OS == OSType.Linux;
 
     // Dolphin collates by the user's locale, so "a_b" comes before "ab" and "éa" before "f"
-    private static readonly CompareInfo? _nameCollation = BHelper.OS == OSType.Linux ? GetLinuxCollation() : null;
+    private static readonly CompareInfo? _nameCollation = BHelper.OS == OSType.Linux
+        ? GetLinuxCollation(Environment.GetEnvironmentVariable("LC_ALL"),
+            Environment.GetEnvironmentVariable("LC_COLLATE"), Environment.GetEnvironmentVariable("LANG"))
+        : null;
 
 
     // Public Properties
@@ -409,13 +412,13 @@ public partial class FileSearchProvider() : PhDisposable, IFileSearchProvider
     /// <summary>
     /// Gets the collation of the user's locale, read from the environment as the app pins its culture to invariant.
     /// </summary>
-    private static CompareInfo GetLinuxCollation()
+    internal static CompareInfo GetLinuxCollation(string? lcAll, string? lcCollate, string? lang)
     {
         try
         {
-            var locale = Environment.GetEnvironmentVariable("LC_ALL") is { Length: > 0 } all ? all
-                : Environment.GetEnvironmentVariable("LC_COLLATE") is { Length: > 0 } collate ? collate
-                : Environment.GetEnvironmentVariable("LANG");
+            var locale = !string.IsNullOrEmpty(lcAll) ? lcAll
+                : !string.IsNullOrEmpty(lcCollate) ? lcCollate
+                : lang;
 
             // "en_US.UTF-8" is the culture "en-US"; the C locale has no tailoring
             var name = locale?.Split('.', '@')[0].Replace('_', '-');
