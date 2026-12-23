@@ -27,6 +27,22 @@ namespace ImageGlass.Lib.Tests.Tools.Builtins.FrameNav;
 public class FrameNavTests
 {
     /// <summary>
+    /// Continuous drag positions select pages at the midpoint between them.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0.49, 0)]
+    [InlineData(0.5, 1)]
+    [InlineData(4.1, 4)]
+    [InlineData(4.8, 5)]
+    [InlineData(12, 12)]
+    public void GetPageIndex_UsesNearestPage(double position, uint expected)
+    {
+        Assert.Equal(expected, FrameNavToolControl.GetPageIndex(position));
+    }
+
+
+    /// <summary>
     /// Clearing the photo also clears navigation, playback and the frame counter.
     /// </summary>
     [Fact]
@@ -34,7 +50,7 @@ public class FrameNavTests
     {
         var info = FrameNavToolControl.GetFrameInfo(null, null, 3);
 
-        Assert.Equal((false, false, false, false, string.Empty), info);
+        Assert.Equal((0u, 0u, false, false, false, string.Empty), info);
     }
 
 
@@ -42,12 +58,13 @@ public class FrameNavTests
     /// Paging, live video and animation are independent capabilities.
     /// </summary>
     [Theory]
-    [InlineData(1, -1, false, false, false, false, "1 / 1")]
-    [InlineData(4, 2, false, false, true, false, "3 / 4")]
-    [InlineData(4, 0, true, false, true, true, "1 / 4")]
-    [InlineData(1, 0, false, true, false, true, "1 / 1")]
+    [InlineData(1, -1, false, false, 1, false, "1 / 1")]
+    [InlineData(4, 2, false, false, 3, false, "3 / 4")]
+    [InlineData(4, 0, true, false, 1, true, "1 / 4")]
+    [InlineData(1, 0, false, true, 1, true, "1 / 1")]
+    [InlineData(3, 7, false, false, 3, false, "3 / 3")]
     public void GetFrameInfo_UsesPhotoMetadataBeforeFirstEvent(uint count, int index, bool animated,
-        bool live, bool multiple, bool canPlay, string text)
+        bool live, uint number, bool canPlay, string text)
     {
         using var metadata = new PhotoMetadata
         {
@@ -58,7 +75,21 @@ public class FrameNavTests
 
         var info = FrameNavToolControl.GetFrameInfo(null, metadata, index);
 
-        Assert.Equal((multiple, live, canPlay, false, text), info);
+        Assert.Equal((count, number, live, canPlay, false, text), info);
+    }
+
+
+    /// <summary>
+    /// Opening the tool mid-playback shows the current frame and pause button immediately.
+    /// </summary>
+    [Fact]
+    public void GetFrameInfo_OpensOnPlayingFrame()
+    {
+        using var metadata = new PhotoMetadata { FrameCount = 12, CanAnimate = true };
+
+        var info = FrameNavToolControl.GetFrameInfo(null, metadata, 11, isAnimating: true);
+
+        Assert.Equal((12u, 12u, false, true, true, "12 / 12"), info);
     }
 
 
@@ -82,6 +113,6 @@ public class FrameNavTests
 
         var info = FrameNavToolControl.GetFrameInfo(frame, metadata, 1);
 
-        Assert.Equal((true, live, true, playing, "2 / 5"), info);
+        Assert.Equal((5u, 2u, live, true, playing, "2 / 5"), info);
     }
 }

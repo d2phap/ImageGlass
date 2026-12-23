@@ -83,6 +83,76 @@ public class AnimatorImplTests
 
 
     /// <summary>
+    /// The tracker advances during each hold and wraps only after the final delay.
+    /// </summary>
+    [Fact]
+    public void FramePosition_FollowsTheClockAcrossUnequalDelays()
+    {
+        using var animator = new ManualAnimator(10, 200);
+        animator.Play();
+        animator.Tick(25);
+        Assert.Equal(0.25, animator.FramePosition);
+        animator.Tick(125);
+        Assert.Equal(1.125, animator.FramePosition);
+        animator.Tick(250);
+        Assert.Equal(1.75, animator.FramePosition);
+        animator.Tick(300);
+        Assert.Equal(0, animator.FramePosition);
+        Assert.Equal([0u, 1u, 0u], animator.FrameNumbers);
+    }
+
+
+    /// <summary>
+    /// Moving within a paused frame changes its remaining time without decoding it again.
+    /// </summary>
+    [Fact]
+    public void SeekToPosition_ResumesFromTheFractionUnderThePointer()
+    {
+        using var animator = new ManualAnimator(100, 200, 100);
+        animator.Play();
+        animator.Tick(25);
+        animator.Pause();
+        animator.Tick(300);
+        Assert.Equal(0.25, animator.FramePosition);
+
+        animator.SeekToPosition(1.25, 0);
+        animator.SeekToPosition(1.75, 1);
+        animator.Tick(700);
+        Assert.Equal(1.75, animator.FramePosition);
+        Assert.Equal([0u, 1u], animator.FrameNumbers);
+
+        animator.Play();
+        animator.Tick(749);
+        Assert.Equal(1u, animator.CurrentFrame);
+        animator.Tick(750);
+        Assert.Equal(2, animator.FramePosition);
+        Assert.Equal([0u, 1u, 2u], animator.FrameNumbers);
+    }
+
+
+    /// <summary>
+    /// The right endpoint belongs to the last frame, including after a finite loop ends.
+    /// </summary>
+    [Fact]
+    public void SeekToPosition_HandlesBothEndpointsAndCompletedPlayback()
+    {
+        using var animator = new ManualAnimator(100, 100) { Loops = 1 };
+        animator.Play();
+        animator.Tick(100);
+        animator.Tick(200);
+        Assert.Equal(2, animator.FramePosition);
+        Assert.False(animator.IsPlaying);
+
+        animator.SeekToPosition(2);
+        Assert.Equal(1u, animator.CurrentFrame);
+        Assert.Equal(2, animator.FramePosition);
+        animator.SeekToPosition(0);
+        Assert.Equal(0u, animator.CurrentFrame);
+        Assert.Equal(0, animator.FramePosition);
+    }
+
+
+    /// <summary>
     /// Late ticks must preserve fractional progress toward the next deadline.
     /// </summary>
     [Fact]

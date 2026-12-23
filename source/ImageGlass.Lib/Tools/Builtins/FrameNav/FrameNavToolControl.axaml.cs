@@ -17,7 +17,10 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using ImageGlass.Common;
@@ -34,6 +37,11 @@ namespace ImageGlass.Tools;
 
 public partial class FrameNavToolControl : PhControl, IToolControl
 {
+    private bool _updatingTracker;
+    private bool _trackerFramePending;
+    private (IPointer Pointer, AnimatorImpl Animator)? _pausedForDrag;
+    private Photo? _seekingPhoto;
+
 
     public static string TOOL_ID => "Tool_FrameNav";
     public string ToolId => TOOL_ID;
@@ -125,6 +133,10 @@ public partial class FrameNavToolControl : PhControl, IToolControl
 
         Viewer.PhotoFrameChanged += Viewer_PhotoFrameChanged;
 
+        PART_FrameTracker.AddHandler(PointerPressedEvent, FrameTracker_PointerPressed, RoutingStrategies.Tunnel);
+        PART_FrameTracker.AddHandler(PointerReleasedEvent, FrameTracker_PointerReleased, RoutingStrategies.Tunnel);
+        PART_FrameTracker.PointerCaptureLost += FrameTracker_PointerCaptureLost;
+        PART_FrameTracker.ValueChanged += FrameTracker_ValueChanged;
         PART_BtnViewFirstFrame.Click += PART_BtnViewFirstFrame_Click;
         PART_BtnViewPreviousFrame.Click += PART_BtnViewPreviousFrame_Click;
         PART_BtnToggleAnimation.Click += PART_BtnToggleAnimation_Click;
@@ -140,6 +152,12 @@ public partial class FrameNavToolControl : PhControl, IToolControl
 
         Viewer.PhotoFrameChanged -= Viewer_PhotoFrameChanged;
 
+        PART_FrameTracker.RemoveHandler(PointerPressedEvent, FrameTracker_PointerPressed);
+        PART_FrameTracker.RemoveHandler(PointerReleasedEvent, FrameTracker_PointerReleased);
+        PART_FrameTracker.PointerCaptureLost -= FrameTracker_PointerCaptureLost;
+        PART_FrameTracker.ValueChanged -= FrameTracker_ValueChanged;
+        ResumePlaybackAfterDrag();
+
         PART_BtnViewFirstFrame.Click -= PART_BtnViewFirstFrame_Click;
         PART_BtnViewPreviousFrame.Click -= PART_BtnViewPreviousFrame_Click;
         PART_BtnToggleAnimation.Click -= PART_BtnToggleAnimation_Click;
@@ -152,6 +170,7 @@ public partial class FrameNavToolControl : PhControl, IToolControl
     protected override void OnIgLanguageChanged()
     {
         base.OnIgLanguageChanged();
+        AutomationProperties.SetName(PART_FrameTracker, ToolName);
         UpdateHotkeyTooltip();
     }
 
@@ -176,10 +195,97 @@ public partial class FrameNavToolControl : PhControl, IToolControl
 
     private void Viewer_PhotoFrameChanged(ViewerControl sender, PhotoFrameChangedEventArgs e)
     {
-        Dispatcher.UIThread.Post(() =>
+        if (Dispatcher.UIThread.CheckAccess())
         {
             UpdateFrameInfo(e);
+            return;
+        }
+
+        var photo = sender.Photo;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (IsLoaded && Viewer.Photo == photo) UpdateFrameInfo(e);
         });
+    }
+
+
+    /// <summary>
+    /// Pauses playback as soon as the user grabs the thumb.
+    /// </summary>
+    private void FrameTracker_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (Viewer.Photo?.Bitmap is not AnimatorImpl { IsPlaying: true } animator
+            || !e.GetCurrentPoint(PART_FrameTracker).Properties.IsLeftButtonPressed) return;
+
+        _pausedForDrag = (e.Pointer, animator);
+        Viewer.StopAnimator();
+    }
+
+
+    /// <summary>
+    /// Ends the seek when the user releases the tracker.
+    /// </summary>
+    private void FrameTracker_PointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (e.InitialPressMouseButton == MouseButton.Left) ResumePlaybackAfterDrag(e.Pointer);
+    }
+
+
+    /// <summary>
+    /// Restores playback if the drag ends without a release event.
+    /// </summary>
+    private void FrameTracker_PointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        ResumePlaybackAfterDrag(e.Pointer);
+    }
+
+
+    /// <summary>
+    /// Resumes only the animation paused by this drag.
+    /// </summary>
+    private void ResumePlaybackAfterDrag(IPointer? pointer = null)
+    {
+        if (_pausedForDrag is not { } drag || (pointer is not null && pointer != drag.Pointer)) return;
+
+        _pausedForDrag = null;
+        if (Viewer.Photo?.Bitmap == drag.Animator) Viewer.StartAnimator();
+    }
+
+
+    /// <summary>
+    /// Seeks the animation or decodes the latest requested page.
+    /// </summary>
+    private async void FrameTracker_ValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_updatingTracker || !HasMultiFrames || Viewer.Photo is not { } photo) return;
+
+        if (photo.Bitmap is AnimatorImpl animator)
+        {
+            animator.Pause();
+            animator.SeekToPosition(e.NewValue, photo.FrameIndex);
+            return;
+        }
+
+        // A page decode can outlast several pointer moves. Only the latest target matters.
+        if (_seekingPhoto == photo) return;
+        var target = GetPageIndex(e.NewValue);
+        if (target == photo.FrameIndex) return;
+
+        _seekingPhoto = photo;
+        try
+        {
+            while (IsLoaded && Viewer.Photo == photo)
+            {
+                await Viewer.ViewFrameAsync(target);
+                var latest = GetPageIndex(PART_FrameTracker.Value);
+                if (target == latest) break;
+                target = latest;
+            }
+        }
+        finally
+        {
+            if (_seekingPhoto == photo) _seekingPhoto = null;
+        }
     }
 
 
@@ -226,6 +332,13 @@ public partial class FrameNavToolControl : PhControl, IToolControl
     #region Control Methods
 
     /// <summary>
+    /// Selects the nearest page while the thumb follows the pointer continuously.
+    /// </summary>
+    internal static uint GetPageIndex(double position)
+        => (uint)Math.Round(position, MidpointRounding.AwayFromZero);
+
+
+    /// <summary>
     /// Update tool control theme.
     /// </summary>
     private void UpdateTheme()
@@ -243,28 +356,91 @@ public partial class FrameNavToolControl : PhControl, IToolControl
     private void UpdateFrameInfo(PhotoFrameChangedEventArgs? e = null)
     {
         var photo = Viewer.Photo;
-        var info = GetFrameInfo(e, photo?.Metadata, photo?.FrameIndex ?? 0);
-        HasMultiFrames = info.HasMultiFrames;
+        var info = GetFrameInfo(e, photo?.Metadata, photo?.FrameIndex ?? 0, Viewer.IsImageAnimating);
+        HasMultiFrames = info.FrameCount > 1;
         IsLivePhoto = info.IsLivePhoto;
         CanPlay = info.CanPlay;
         IsPlaying = info.IsPlaying;
         FrameTextInfo = info.FrameTextInfo;
+
+        if (!HasMultiFrames || photo is null || _seekingPhoto == photo) return;
+
+        if (photo.Bitmap is AnimatorImpl animator)
+        {
+            if (IsPlaying && _trackerFramePending) return;
+
+            // Every frame owns an interval, including the last frame before the loop wraps.
+            var position = animator.CurrentFrame == info.FrameNumber - 1
+                ? animator.FramePosition
+                : info.FrameNumber - 1;
+            SetTrackerPosition(position, info.FrameCount);
+            if (IsPlaying) RequestTrackerFrame();
+        }
+        else
+        {
+            SetTrackerPosition(info.FrameNumber - 1, info.FrameCount - 1);
+        }
+    }
+
+
+    /// <summary>
+    /// Samples playback at the display refresh rate between image frames.
+    /// </summary>
+    private void RequestTrackerFrame()
+    {
+        if (TopLevel.GetTopLevel(this) is not { } topLevel) return;
+
+        _trackerFramePending = true;
+        topLevel.RequestAnimationFrame(OnTrackerFrame);
+    }
+
+
+    /// <summary>
+    /// Follows the animator clock until playback stops or the tool closes.
+    /// </summary>
+    private void OnTrackerFrame(TimeSpan time)
+    {
+        _trackerFramePending = false;
+        if (!IsLoaded || !HasMultiFrames || !IsPlaying
+            || Viewer.Photo?.Bitmap is not AnimatorImpl { IsPlaying: true } animator) return;
+
+        SetTrackerPosition(animator.FramePosition, animator.Frames.Length);
+        RequestTrackerFrame();
+    }
+
+
+    /// <summary>
+    /// Updates both range and position without seeking back into the viewer.
+    /// </summary>
+    private void SetTrackerPosition(double position, double maximum)
+    {
+        _updatingTracker = true;
+        try
+        {
+            PART_FrameTracker.Maximum = maximum;
+            PART_FrameTracker.Value = position;
+        }
+        finally
+        {
+            _updatingTracker = false;
+        }
     }
 
 
     /// <summary>
     /// Uses the latest frame event for playback state and the displayed photo for the frame number.
     /// </summary>
-    internal static (bool HasMultiFrames, bool IsLivePhoto, bool CanPlay, bool IsPlaying, string FrameTextInfo)
-        GetFrameInfo(PhotoFrameChangedEventArgs? e, PhotoMetadata? metadata, int frameIndex)
+    internal static (uint FrameCount, uint FrameNumber, bool IsLivePhoto, bool CanPlay, bool IsPlaying, string FrameTextInfo)
+        GetFrameInfo(PhotoFrameChangedEventArgs? e, PhotoMetadata? metadata, int frameIndex, bool isAnimating = false)
     {
         var count = e?.FrameCount ?? metadata?.FrameCount ?? 0;
         var animated = e?.CanAnimate ?? metadata?.CanAnimate ?? false;
         var live = e?.IsLivePhoto ?? metadata?.IsLivePhoto ?? false;
-        var playing = !live && (e?.IsAnimating ?? false);
-        var text = count > 0 ? $"{Math.Max(0, frameIndex) + 1} / {count}" : string.Empty;
+        var playing = !live && (e?.IsAnimating ?? isAnimating);
+        var number = Math.Min(count, (uint)Math.Max(0, frameIndex) + 1);
+        var text = count > 0 ? $"{number} / {count}" : string.Empty;
 
-        return (count > 1, live, live || animated, playing, text);
+        return (count, number, live, live || animated, playing, text);
     }
 
 

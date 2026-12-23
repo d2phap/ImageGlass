@@ -4,9 +4,9 @@
 
         <ResourceDictionary x:Key="Light">
             <!--  Neutral track remainder (value rail + dot use the shared brushes)  -->
-            <SolidColorBrush x:Key="PhSliderTrackFill" Color="#61000000" />
-            <SolidColorBrush x:Key="PhSliderTrackFillPointerOver" Color="#8A000000" />
-            <SolidColorBrush x:Key="PhSliderTrackFillPressed" Color="#61000000" />
+            <SolidColorBrush x:Key="PhSliderTrackFill" Color="#27000000" />
+            <SolidColorBrush x:Key="PhSliderTrackFillPointerOver" Color="#37000000" />
+            <SolidColorBrush x:Key="PhSliderTrackFillPressed" Color="#27000000" />
             <SolidColorBrush x:Key="PhSliderTrackFillDisabled" Color="#14000000" />
 
             <!--  Thumb: white circle, subtle ring  -->
@@ -16,9 +16,9 @@
 
         <ResourceDictionary x:Key="Dark">
             <!--  Neutral track remainder (value rail + dot use the shared brushes)  -->
-            <SolidColorBrush x:Key="PhSliderTrackFill" Color="#8BFFFFFF" />
-            <SolidColorBrush x:Key="PhSliderTrackFillPointerOver" Color="#B0FFFFFF" />
-            <SolidColorBrush x:Key="PhSliderTrackFillPressed" Color="#8BFFFFFF" />
+            <SolidColorBrush x:Key="PhSliderTrackFill" Color="#38FFFFFF" />
+            <SolidColorBrush x:Key="PhSliderTrackFillPointerOver" Color="#46FFFFFF" />
+            <SolidColorBrush x:Key="PhSliderTrackFillPressed" Color="#38FFFFFF" />
             <SolidColorBrush x:Key="PhSliderTrackFillDisabled" Color="#1AFFFFFF" />
 
             <!--  Thumb: dark circle, light ring  -->

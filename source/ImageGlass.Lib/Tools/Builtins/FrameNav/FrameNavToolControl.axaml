@@ -11,9 +11,35 @@
     d:DesignHeight="450"
     d:DesignWidth="800"
     x:Name="Root"
-    Padding="6,8">
+    Padding="6,14"
+    ClipToBounds="False">
 
     <Grid ColumnDefinitions="1*,Auto,1*" ColumnSpacing="8">
+        <!-- Center the 28px slider on the top border, including the host's 1px inset. -->
+        <Slider
+            x:Name="PART_FrameTracker"
+            Grid.ColumnSpan="3"
+            Margin="-6,-27,-6,0"
+            VerticalAlignment="Top"
+            Focusable="False"
+            IsVisible="{CompiledBinding #Root.HasMultiFrames}"
+            Minimum="0">
+            <Slider.Styles>
+                <Style Selector="Slider:horizontal /template/ RepeatButton">
+                    <Setter Property="CornerRadius" Value="0" />
+                </Style>
+                <Style Selector="Slider:not(:pointerover):not(:pressed) /template/ RepeatButton /template/ Border#TrackBackground">
+                    <Setter Property="Height" Value="2" />
+                    <Setter Property="Margin" Value="0,0,0,2" />
+                </Style>
+                <!-- The track reserves the thumb's width even when transparent. -->
+                <Style Selector="Slider:not(:pointerover):not(:pressed) /template/ Thumb">
+                    <Setter Property="Width" Value="0" />
+                    <Setter Property="Opacity" Value="0" />
+                </Style>
+            </Slider.Styles>
+        </Slider>
+
         <TextBlock
             x:Name="PART_FrameCount"
             Grid.Column="0"

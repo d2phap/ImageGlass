@@ -97,6 +97,23 @@ public abstract class AnimatorImpl : PhDisposable
 
 
     /// <summary>
+    /// Gets the frame index plus the elapsed fraction of its display time.
+    /// </summary>
+    internal double FramePosition
+    {
+        get
+        {
+            if (_frameCount == 0) return 0;
+            if (_loopCount > 0 && _currentLoop >= _loopCount) return _frameCount;
+
+            var now = _isPaused ? _pauseStartTime : Elapsed;
+            var fraction = (now - _lastFrameTime) / GetFrameDelay(_currentFrame);
+            return _currentFrame + Math.Clamp(fraction, 0, 1);
+        }
+    }
+
+
+    /// <summary>
     /// Gets the current loop.
     /// </summary>
     public uint CurrentLoop => (uint)_currentLoop;
@@ -228,12 +245,28 @@ public abstract class AnimatorImpl : PhDisposable
     {
         if (frameIndex < 0 || frameIndex >= _frameCount) return;
 
+        SeekToPosition(frameIndex);
+    }
+
+
+    /// <summary>
+    /// Seeks within a frame without redrawing it on every pointer move.
+    /// </summary>
+    internal void SeekToPosition(double position, int displayedFrame = -1)
+    {
+        if (_frameCount == 0 || !double.IsFinite(position)) return;
+
+        position = Math.Clamp(position, 0, _frameCount);
+        var frameIndex = Math.Min((int)position, _frameCount - 1);
+        var needsRedraw = frameIndex != _currentFrame || frameIndex != displayedFrame;
+        if (_loopCount > 0 && _currentLoop >= _loopCount) _currentLoop = 0;
         _currentFrame = frameIndex;
         _needsInitialFrame = false;
 
         ResetFrameTime();
+        _lastFrameTime -= GetFrameDelay(frameIndex) * (position - frameIndex);
 
-        RaiseFrameChanged();
+        if (needsRedraw) RaiseFrameChanged();
     }
 
 

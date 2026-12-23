@@ -210,6 +210,12 @@ public partial class ToolHostControl : PhControl
         ToolName = newTool.ToolName;
         ToolIcon = Resx.GetIcon(newTool.ToolIcon);
 
+        // Leave the top edge clear for the frame tracker and its thumb.
+        var hasTracker = newTool is FrameNavToolControl;
+        ClipToBounds = PART_ToolSlot.ClipToBounds = !hasTracker;
+        PART_Watermark.VerticalAlignment = PART_Actions.VerticalAlignment =
+            hasTracker ? VerticalAlignment.Center : VerticalAlignment.Top;
+
         // open the tool
         Tool = newTool;
         IsContentVisible = true;

@@ -70,6 +70,7 @@
 
             <!--  Action buttons  -->
             <StackPanel
+                x:Name="PART_Actions"
                 Margin="4"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Top"
