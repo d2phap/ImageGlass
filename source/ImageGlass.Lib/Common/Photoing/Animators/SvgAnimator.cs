@@ -43,14 +43,6 @@ public sealed class SvgAnimator : AnimatorImpl
     /// </summary>
     private SKPicture? _lastKnownPicture;
 
-    /// <summary>
-    /// Whether we have already fired the first <see cref="AnimatorImpl.FrameChanged"/>
-    /// notification. SVG animation frame info is constant (always frame 0/1),
-    /// so we only notify once to avoid per-tick GC pressure from delegate and
-    /// event args allocations.
-    /// </summary>
-    private bool _hasNotifiedFirstFrame;
-
 
     /// <summary>
     /// Initializes a new instance of <see cref="SvgAnimator"/>.
@@ -112,6 +104,16 @@ public sealed class SvgAnimator : AnimatorImpl
     }
 
 
+    /// <summary>
+    /// Restart also needs to rewind the SVG document's independent SMIL timeline.
+    /// </summary>
+    protected override void ResetTimer()
+    {
+        base.ResetTimer();
+        ResetAnimation();
+    }
+
+
     private void Timer_Tick(object? sender, EventArgs e)
     {
         OnTimerTicked();
@@ -137,6 +139,8 @@ public sealed class SvgAnimator : AnimatorImpl
         // rebuild and our update of the cached reference.
         lock (_viewerLock)
         {
+            if (IsDisposed) return;
+
             _svgDocument.AdvanceAnimation(delta);
 
             if (_svgDocument.HasPendingAnimationFrame)
@@ -154,25 +158,8 @@ public sealed class SvgAnimator : AnimatorImpl
             }
         }
 
-        if (changed)
-        {
-            _invalidateVisual();
-
-            // Only notify frame change once - SVG animation frame info is constant
-            // (always frame 0/1). Skipping subsequent notifications avoids per-tick
-            // GC pressure from delegate and event args allocations in OnFrameChanged.
-            if (!_hasNotifiedFirstFrame)
-            {
-                _hasNotifiedFirstFrame = true;
-                OnFrameChanged(new AnimatorFrameChangedEventArgs
-                {
-                    CurrentFrame = 0,
-                    CurrentLoop = (uint)_currentLoop,
-                    FrameCount = 1,
-                    LoopCount = (uint)_loopCount,
-                });
-            }
-        }
+        // Play already announced the single SVG frame. Only its picture changes.
+        if (changed) _invalidateVisual();
     }
 
 
@@ -184,6 +171,8 @@ public sealed class SvgAnimator : AnimatorImpl
     {
         lock (_viewerLock)
         {
+            if (IsDisposed) return null;
+
             var picture = _svgDocument.Picture;
             if (picture is null) return null;
 
@@ -199,6 +188,8 @@ public sealed class SvgAnimator : AnimatorImpl
     {
         lock (_viewerLock)
         {
+            if (IsDisposed) return;
+
             _svgDocument.SetAnimationTime(time);
 
             if (_svgDocument.HasPendingAnimationFrame)
@@ -211,8 +202,7 @@ public sealed class SvgAnimator : AnimatorImpl
             _onPictureChanged(newPicture);
         }
 
-        // Reset timing for accurate delta tracking after seek
-        _lastFrameTime = _stopwatch.Elapsed;
+        ResetFrameTime();
 
         _invalidateVisual();
 
@@ -233,6 +223,8 @@ public sealed class SvgAnimator : AnimatorImpl
     {
         lock (_viewerLock)
         {
+            if (IsDisposed) return;
+
             _svgDocument.ResetAnimation();
 
             if (_svgDocument.HasPendingAnimationFrame)
@@ -245,7 +237,7 @@ public sealed class SvgAnimator : AnimatorImpl
             _onPictureChanged(newPicture);
         }
 
-        ResetTimer();
+        ResetFrameTime();
         _invalidateVisual();
     }
 }

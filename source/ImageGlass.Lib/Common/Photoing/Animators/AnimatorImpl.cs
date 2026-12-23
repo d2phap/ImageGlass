@@ -152,6 +152,8 @@ public abstract class AnimatorImpl : PhDisposable
     /// </summary>
     public void Restart()
     {
+        if (_frameCount == 0) return;
+
         Pause();
 
         // reset timer
@@ -167,6 +169,8 @@ public abstract class AnimatorImpl : PhDisposable
     /// </summary>
     public void Play()
     {
+        if (_frameCount == 0 || !_isPaused) return;
+
         if (!_isDecoded)
         {
             _isDecoded = true;
@@ -183,12 +187,7 @@ public abstract class AnimatorImpl : PhDisposable
             _needsInitialFrame = true;
         }
 
-        if (_isPaused)
-        {
-            // shift lastFrameTime forward by pause duration to preserve correct timing
-            var pausedDuration = _stopwatch.Elapsed - _pauseStartTime;
-            _lastFrameTime += pausedDuration;
-        }
+        _lastFrameTime += _stopwatch.Elapsed - _pauseStartTime;
 
         _isPaused = false;
         StartTimer();
@@ -227,8 +226,7 @@ public abstract class AnimatorImpl : PhDisposable
         _currentFrame = frameIndex;
         _needsInitialFrame = false;
 
-        // the seeked frame is on screen now, so it gets its full delay from here
-        _lastFrameTime = _stopwatch.Elapsed;
+        ResetFrameTime();
 
         RaiseFrameChanged();
     }
@@ -252,6 +250,8 @@ public abstract class AnimatorImpl : PhDisposable
     /// </summary>
     protected override void OnDisposing()
     {
+        _isPaused = true;
+        _stopwatch.Stop();
         StopTimer();
 
         _currentFrame = 0;
@@ -276,7 +276,7 @@ public abstract class AnimatorImpl : PhDisposable
     /// <summary>
     /// Resets the internal timer and frame, loop index to 0.
     /// </summary>
-    protected void ResetTimer()
+    protected virtual void ResetTimer()
     {
         _stopwatch.Reset();
 
@@ -286,6 +286,16 @@ public abstract class AnimatorImpl : PhDisposable
         _currentFrame = 0;
         _currentLoop = 0;
         _needsInitialFrame = true;
+    }
+
+
+    /// <summary>
+    /// A seek during pause discards the time spent paused on the previous frame.
+    /// </summary>
+    protected void ResetFrameTime()
+    {
+        _lastFrameTime = _stopwatch.Elapsed;
+        if (_isPaused) _pauseStartTime = _lastFrameTime;
     }
 
 

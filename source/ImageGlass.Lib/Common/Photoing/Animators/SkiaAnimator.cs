@@ -180,6 +180,7 @@ public class SkiaAnimator : AnimatorImpl
         {
             // OnDisposing frees the codec before IsDisposed turns true
             if (IsDisposed || _codec.IsDisposed()) return null;
+            if (frameIndex >= _frameCache.Length) return null;
 
             // 1. Return cached result if available
             var cached = _frameCache[frameIndex];
@@ -206,6 +207,7 @@ public class SkiaAnimator : AnimatorImpl
 
             // 3. Compose the requested frame, walking any gap so every step stays chained.
             ComposeUpTo((int)frameIndex);
+            if (_lastRenderedFrameIndex != frameIndex) return null;
 
 
             // 4. Return Snapshot
