@@ -25,7 +25,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Win32;
@@ -97,18 +96,13 @@ public partial class Win32FileSearchProvider : FileSearchProvider
 
         // 1. get files from the foreground window; a search result has no other source,
         // so the shell is used whenever the caller supplies one
-        if (options.ForegroundShell != null)
+        if (options.ForegroundShell is ShellAppView foregroundView)
         {
             Dispatcher.UIThread.Post(() =>
             {
                 if (token.IsCancellationRequested) return;
 
-                try
-                {
-                    var foregroundView = (ShellAppView?)options.ForegroundShell;
-                    FindFiles_WithShell(foregroundView, null, options, publish, token);
-                }
-                catch (COMException) { }
+                FindFiles_WithShell(foregroundView, null, options, publish, token);
             });
 
             return;
@@ -181,23 +175,28 @@ public partial class Win32FileSearchProvider : FileSearchProvider
 
 
     /// <summary>
-    /// Finds files in the given <see cref="ShellAppView"/>.
-    /// Use the <see cref="FilesEnumerated"/> event to get results.
+    /// Reads a shell view, falling back to the folder when its item list is unavailable.
     /// </summary>
-    private void FindFiles_WithShell(ShellAppView? fv, string? rootDir,
+    private void FindFiles_WithShell(ShellAppView view, string? rootDir,
         FileSearchOptions options, Action<FileSearchingEventArgs>? progressFn,
         CancellationToken token)
     {
-        // shell determines which items are shown and in what order.
-        var shellPaths = fv?.GetTabViewItems();
+        // Shell HRESULTs can surface as managed exceptions such as InvalidCastException (#2137).
+        IReadOnlyList<string>? shellPaths;
+        try { shellPaths = view.GetTabViewItems(); }
+        catch { shellPaths = null; }
 
-        // a null root means the view's own folder, read after its items so both come from the same navigation
-        rootDir ??= fv?.GetTabViewPath();
+        if (token.IsCancellationRequested) return;
 
-        // if no folder view
+        // The tab can close after returning usable paths.
+        if (rootDir is null)
+        {
+            try { rootDir = view.GetTabViewPath(); }
+            catch { }
+        }
+
         if (shellPaths is null)
         {
-            // use .NET
             if (!string.IsNullOrWhiteSpace(rootDir))
             {
                 FindFiles(rootDir, options, progressFn, token);
