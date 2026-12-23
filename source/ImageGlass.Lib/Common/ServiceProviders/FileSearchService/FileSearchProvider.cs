@@ -231,13 +231,25 @@ public partial class FileSearchProvider() : PhDisposable, IFileSearchProvider
     /// </summary>
     private (IComparer<string?> FileName, IComparer<string?> Directory) GetNameComparers(FileSearchOptions options)
     {
-        var ascending = options.OrderType == ImageOrderType.Asc;
-        var filePathComparer = CreateNameComparer(ascending, isFileName: true);
+        var filePathComparer = GetNameComparer(options, isFileName: true);
         var dirPathComparer = options.GroupByDir
-            ? CreateNameComparer(ascending, isFileName: false)
+            ? GetNameComparer(options, isFileName: false)
             : Comparer<string?>.Create((_, _) => 0);
 
         return (filePathComparer, dirPathComparer);
+    }
+
+
+    /// <summary>
+    /// Explicit comparison modes override the default locale only for the shared natural comparer.
+    /// </summary>
+    private IComparer<string?> GetNameComparer(FileSearchOptions options, bool isFileName)
+    {
+        var ascending = options.OrderType == ImageOrderType.Asc;
+        var comparer = CreateNameComparer(ascending, isFileName);
+        if (comparer is not StringNaturalComparer natural || options.CompareMode == natural.CompareMode) return comparer;
+
+        return new StringNaturalComparer(ascending, options.CompareMode, natural.CompareExtensionLast);
     }
 
 
