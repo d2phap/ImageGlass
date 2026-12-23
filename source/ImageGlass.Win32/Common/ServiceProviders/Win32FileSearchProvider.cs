@@ -34,6 +34,19 @@ namespace ImageGlass.Win32.Common.ServiceProviders;
 public partial class Win32FileSearchProvider : FileSearchProvider
 {
     /// <summary>
+    /// Serializes shell reads and result delivery with cancellation on the UI thread.
+    /// </summary>
+    internal virtual void PostToUiThread(Action action) => Dispatcher.UIThread.Post(action);
+
+
+    /// <summary>
+    /// Looks up the folder on the UI thread that owns the shell's COM objects.
+    /// </summary>
+    internal virtual Task<ShellAppView?> FindOpeningViewOnUiThreadAsync(string dirPath)
+        => Dispatcher.UIThread.InvokeAsync(() => new EggShell().FindOpeningView(dirPath, true)).GetTask();
+
+
+    /// <summary>
     /// Uses Windows logical ordering for both file names and directory paths.
     /// </summary>
     protected override IComparer<string?> CreateNameComparer(bool ascending, bool isFileName)
@@ -88,7 +101,7 @@ public partial class Win32FileSearchProvider : FileSearchProvider
         // Publishing on the UI thread serializes old-search cancellation with list updates.
         Action<FileSearchingEventArgs>? publish = progressFn is null
             ? null
-            : e => Dispatcher.UIThread.Post(() =>
+            : e => PostToUiThread(() =>
             {
                 if (!token.IsCancellationRequested) progressFn(e);
             });
@@ -98,7 +111,7 @@ public partial class Win32FileSearchProvider : FileSearchProvider
         // so the shell is used whenever the caller supplies one
         if (options.ForegroundShell is ShellAppView foregroundView)
         {
-            Dispatcher.UIThread.Post(() =>
+            PostToUiThread(() =>
             {
                 if (token.IsCancellationRequested) return;
 
@@ -123,12 +136,7 @@ public partial class Win32FileSearchProvider : FileSearchProvider
                 ShellAppView? fv = null;
                 try
                 {
-                    // must run on the UI thread, where Explorer's COM objects live
-                    fv = await Dispatcher.UIThread.InvokeAsync(() =>
-                    {
-                        var dirView = new EggShell().FindOpeningView(dirPath, true);
-                        return dirView;
-                    });
+                    fv = await FindOpeningViewOnUiThreadAsync(dirPath);
                 }
                 catch
                 {
@@ -151,7 +159,7 @@ public partial class Win32FileSearchProvider : FileSearchProvider
                 // with shell
                 if (folderShellView != null)
                 {
-                    Dispatcher.UIThread.Post(() =>
+                    PostToUiThread(() =>
                     {
                         if (!token.IsCancellationRequested)
                         {
