@@ -93,40 +93,23 @@ public partial class PhotoManager
         var inputPaths = BHelper.GetDistinctDirsFromPaths(absPaths);
 
 
-        // 3. preserve the current photo if requested
-        Photo? preservedPhoto = null;
-        if (!reloadInitPhoto)
+        var initFilePath = string.IsNullOrWhiteSpace(currentFilePath)
+            ? inputPaths.FilePaths.FirstOrDefault()
+            : currentFilePath;
+        var preservedPhoto = reloadInitPhoto ? null : Current;
+        if (string.IsNullOrWhiteSpace(initFilePath)
+            || !string.Equals(preservedPhoto?.FilePath, initFilePath, StringComparison.OrdinalIgnoreCase))
         {
-            preservedPhoto = Current;
+            preservedPhoto = null;
         }
 
-
-        // 4. reset the list, MUST be after getting distinct dirs
         Clear(excludeFromDisposal: preservedPhoto);
         DistinctDirs = inputPaths.DirPaths;
-
-
-        // 5. create init photo
-        var initFilePath = currentFilePath;
-        if (string.IsNullOrWhiteSpace(initFilePath))
+        if (!string.IsNullOrWhiteSpace(initFilePath))
         {
-            initFilePath = inputPaths.FilePaths.FirstOrDefault() ?? "";
+            InitPhoto = preservedPhoto ?? new Photo(initFilePath);
         }
 
-        if (preservedPhoto is not null
-            && string.Equals(preservedPhoto.FilePath, initFilePath, StringComparison.OrdinalIgnoreCase))
-        {
-            InitPhoto = preservedPhoto;
-        }
-        else if (!string.IsNullOrWhiteSpace(initFilePath))
-        {
-            // dispose the preserved photo if it doesn't match the init file path
-            preservedPhoto?.Dispose();
-            InitPhoto = new Photo(initFilePath);
-        }
-
-
-        // 6. start searching files in a new thread
         _ = Core.FileSearchProvider.SearchAsync(DistinctDirs, searchOptions, progressFn);
 
         return InitPhoto;

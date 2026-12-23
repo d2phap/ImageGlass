@@ -511,6 +511,7 @@ public partial class PhotoManager
         {
             foreach (var idx in _cachedIndexes)
             {
+                if (idx == centerIndex) continue;
                 var photo = Get(idx);
                 if (photo is not null)
                 {

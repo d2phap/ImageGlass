@@ -60,6 +60,7 @@ public partial class PhotoManager
 
     private void AddPhotos(List<Photo> newItems, int index)
     {
+        bool shifted = false;
         lock (_lock)
         {
             var addedIndex = index;
@@ -79,6 +80,11 @@ public partial class PhotoManager
             else
             {
                 Items.InsertRange(index, newItems);
+                if (index <= CurrentIndex && newItems.Count > 0)
+                {
+                    _currentIndex += newItems.Count;
+                    shifted = true;
+                }
 
                 // re-index from insertion point (existing items shifted)
                 for (int i = addedIndex; i < Count; i++)
@@ -88,6 +94,7 @@ public partial class PhotoManager
             }
         }
 
+        if (shifted) _ = OnPropertyChanged(nameof(CurrentIndex));
         _ = OnPropertyChanged(nameof(Count));
     }
 
@@ -138,16 +145,13 @@ public partial class PhotoManager
 
         lock (_lock)
         {
-            // deselect old index
+            if (index < 0 || index >= Count) return null;
+
             if (0 <= CurrentIndex && CurrentIndex < Count)
             {
                 Items[CurrentIndex].IsCurrent = false;
             }
 
-            // validate new index
-            if (index < 0 || index >= Count) return null;
-
-            // select new index
             Items[index].IsCurrent = true;
             _currentIndex = index;
             result = Items[index];
@@ -281,6 +285,7 @@ public partial class PhotoManager
         InvalidateCacheAt(filePath);
 
         bool isCurrentPhoto;
+        bool shifted;
         Photo? removed;
 
         lock (_lock)
@@ -303,11 +308,14 @@ public partial class PhotoManager
             // remove from the lists
             _dict.Remove(filePath, out var _);
             Items.RemoveAt(index);
+            shifted = index < CurrentIndex;
+            if (shifted) _currentIndex--;
         }
 
         // dispose outside the lock to avoid blocking
         removed?.Dispose();
 
+        if (shifted) _ = OnPropertyChanged(nameof(CurrentIndex));
         _ = OnPropertyChanged(nameof(Count));
 
         if (isCurrentPhoto)

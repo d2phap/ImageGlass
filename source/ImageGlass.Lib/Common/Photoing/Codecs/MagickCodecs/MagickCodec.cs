@@ -425,17 +425,17 @@ public static partial class MagickCodec
                     var rational = GetExifValue__(exifProfile, ExifTag.ExposureTime);
                     meta.ExifExposureTime = rational.Denominator == 0
                         ? null
-                        : rational.Numerator / rational.Denominator;
+                        : (float)rational.Numerator / rational.Denominator;
 
                     rational = GetExifValue__(exifProfile, ExifTag.FNumber);
                     meta.ExifFNumber = rational.Denominator == 0
                         ? null
-                        : rational.Numerator / rational.Denominator;
+                        : (float)rational.Numerator / rational.Denominator;
 
                     rational = GetExifValue__(exifProfile, ExifTag.FocalLength);
                     meta.ExifFocalLength = rational.Denominator == 0
                         ? null
-                        : rational.Numerator / rational.Denominator;
+                        : (float)rational.Numerator / rational.Denominator;
                 }
             }
             catch { }

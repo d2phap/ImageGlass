@@ -119,7 +119,7 @@ public partial class PhotoManager : PhDisposable
 
         outputPhoto = Select(safeIndex);
 
-        return true;
+        return outputPhoto is not null;
     }
 
 

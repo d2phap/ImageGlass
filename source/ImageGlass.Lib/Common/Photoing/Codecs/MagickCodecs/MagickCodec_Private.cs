@@ -29,7 +29,7 @@ namespace ImageGlass.Common.Photoing;
 
 public static partial class MagickCodec
 {
-    [GeneratedRegex(@"(^data\:(?<type>image\/[a-z\+\-]*);base64,)?(?<data>[a-zA-Z0-9\+\/\=]+)$", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture | RegexOptions.Compiled, "en-US")]
+    [GeneratedRegex(@"^(data\:(?<type>image\/[a-z0-9.\+\-]+);base64,)?(?<data>[a-zA-Z0-9\+\/\=]+)$", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture | RegexOptions.Compiled, "en-US")]
     private static partial Regex CreateBase64DataUriRegex__();
 
 
@@ -748,15 +748,12 @@ public static partial class MagickCodec
             while (pos + 12 <= span.Length)
             {
                 int chunkLen = BinaryPrimitives.ReadInt32BigEndian(span.Slice(pos));
-                if (chunkLen < 0) break;
+                if (chunkLen < 0 || chunkLen > span.Length - pos - 12) break;
 
-                if (span.Slice(pos + 4, 4).SequenceEqual(chunkType))
+                if (chunkLen == 4 && span.Slice(pos + 4, 4).SequenceEqual(chunkType))
                 {
                     // cICP data: [primaries:1][transfer:1][matrix:1][range:1]
-                    if (pos + 10 <= span.Length)
-                    {
-                        return ((int)span[pos + 8], (int)span[pos + 9]);
-                    }
+                    return (span[pos + 8], span[pos + 9]);
                 }
 
                 // advance to next chunk: length(4) + type(4) + data + crc(4)
@@ -882,20 +879,20 @@ public static partial class MagickCodec
             while (pos + 12 <= span.Length)
             {
                 var chunkLen = BinaryPrimitives.ReadInt32BigEndian(span.Slice(pos));
-                if (chunkLen < 0) break;
+                if (chunkLen < 0 || chunkLen > span.Length - pos - 12) break;
 
                 var dataPos = pos + 8;
                 var chunkType = span.Slice(pos + 4, 4);
 
                 // content light level data: [4 MaxCLL][4 MaxFALL]
                 if ((chunkType.SequenceEqual("cLLi"u8) || chunkType.SequenceEqual("cLLI"u8))
-                    && dataPos + 4 <= span.Length)
+                    && chunkLen == 8)
                 {
                     var maxCll = BinaryPrimitives.ReadUInt32BigEndian(span.Slice(dataPos)) / 10_000d;
                     if (IsPlausiblePeakNits(maxCll)) return maxCll;
                 }
                 // mDCV data: 12 bytes primaries + 4 white point, then max/min luminance
-                else if (chunkType.SequenceEqual("mDCV"u8) && dataPos + 20 <= span.Length)
+                else if (chunkType.SequenceEqual("mDCV"u8) && chunkLen == 24)
                 {
                     var maxMastering = BinaryPrimitives.ReadUInt32BigEndian(span.Slice(dataPos + 16)) / 10_000d;
                     if (IsPlausiblePeakNits(maxMastering)) masteringPeak = maxMastering;

@@ -945,14 +945,14 @@ public static partial class SkiaCodec
         output = null;
         if (imgSrc.IsDisposed()) return false;
 
-        var bmpSrc = SKBitmap.FromImage(imgSrc);
+        using var bmpSrc = SKBitmap.FromImage(imgSrc);
 
         if (TryApplyOrientation(bmpSrc, orientation, out var bmpOriented))
         {
-            bmpSrc?.Dispose();
-            bmpSrc = null;
-
-            output = SKImage.FromBitmap(bmpOriented);
+            using (bmpOriented)
+            {
+                output = SKImage.FromBitmap(bmpOriented);
+            }
             return true;
         }
 
@@ -1484,19 +1484,18 @@ public static partial class SkiaCodec
             info = info.WithColorSpace(srcColorSpace);
         }
 
-        // Allocate a host-owned native buffer and copy the source rows. Using a tight
-        // (rowBytes == width * bytesPerPixel) layout simplifies SKImage.FromPixels and
-        // avoids row-padding mismatches when the host re-encodes the image later.
-        var rowBytes = info.RowBytes;
-        var totalBytes = checked((long)rowBytes * height);
+        // The host copy strips row padding and must fit a single span.
+        var rowSize = (long)width * info.BytesPerPixel;
+        if (rowSize <= 0 || rowSize > stride || rowSize * height > MAX_PIXEL_BUFFER_BYTES) return null;
+
+        var rowBytes = (int)rowSize;
+        var totalBytes = rowBytes * height;
         var nativeBuffer = new NativeMemoryArray<byte>(totalBytes, skipZeroClear: true, addMemoryPressure: true);
 
-        var srcSpan = new ReadOnlySpan<byte>(data, stride * (height - 1) + rowBytes);
         var dstSpan = nativeBuffer.AsSpan();
         if (stride == rowBytes)
         {
-            // tight pack -> single bulk copy
-            srcSpan.Slice(0, (int)totalBytes).CopyTo(dstSpan);
+            new ReadOnlySpan<byte>(data, totalBytes).CopyTo(dstSpan);
         }
         else
         {
@@ -1790,7 +1789,7 @@ public static partial class SkiaCodec
     {
         if (imgSrc.IsDisposed()) return null;
 
-        var bmpSrc = SKBitmap.FromImage(imgSrc);
+        using var bmpSrc = SKBitmap.FromImage(imgSrc);
         return ToBitmapV4Stream(bmpSrc);
     }
 
