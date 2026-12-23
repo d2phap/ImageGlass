@@ -85,11 +85,6 @@ internal static class SaveStaging
 
             // a cancelled writer returns without writing; leave the destination alone and stay quiet
             token.ThrowIfCancellationRequested();
-
-            if (!HasContent(tempPath))
-            {
-                throw new IOException($"IGE: nothing was written for '{destFilePath}'.");
-            }
         }
         catch
         {
@@ -114,6 +109,13 @@ internal static class SaveStaging
     public static async Task<(bool Ok, string Error)> PromoteAsync(string tempPath, string destFilePath,
         CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
+        if (!HasContent(tempPath))
+        {
+            TryDelete(tempPath);
+            return (false, "No image data was written.");
+        }
+
         var errors = new List<string>(3);
 
         // 1. Atomic replace, retried: an on-access scanner or the search indexer holds a brand-new
@@ -132,6 +134,9 @@ internal static class SaveStaging
                 else await Task.Delay(PROMOTE_RETRY_DELAY_MS, token).ConfigureAwait(false);
             }
         }
+
+        // The staged file may have disappeared during the retries. Never unlink the original in that case.
+        if (!HasContent(tempPath)) return (false, "The staged image is missing or empty.");
 
         // 2. Unlink then rename. A memory-mapped destination (a shell/WIC thumbnail handler, or any
         //    decoder that maps the file) refuses both the replace and every truncating open, yet

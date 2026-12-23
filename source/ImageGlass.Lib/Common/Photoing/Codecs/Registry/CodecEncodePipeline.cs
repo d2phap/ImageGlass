@@ -72,6 +72,8 @@ internal static class CodecEncodePipeline
                 throw new InvalidDataException(
                     $"IGE: '{codec.CodecName}' could not write the image. {result.Error}".TrimEnd());
             }
+
+            token.ThrowIfCancellationRequested();
         }
         catch
         {
