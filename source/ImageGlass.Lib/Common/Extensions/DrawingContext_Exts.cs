@@ -50,7 +50,10 @@ public static class DrawingContext_Exts
         {
             if (rect.IsEmpty) return;
 
-            g.DrawEllipseEx(rect.X, rect.Y, rect.Width, rect.Height, borderColor, fillColor, strokeWidth);
+            var brushFill = fillColor?.ToBrush();
+            var penStroke = new Pen(borderColor?.ToBrush(), strokeWidth);
+
+            g.DrawEllipse(brushFill, penStroke, rect);
         }
 
 
@@ -59,13 +62,7 @@ public static class DrawingContext_Exts
         /// </summary>
         public void DrawEllipseEx(double x, double y, double width, double height, Color? borderColor, Color? fillColor, float strokeWidth = 1)
         {
-            var rect = new Rect(x, y, width, height);
-            if (rect.IsEmpty) return;
-
-            var brushFill = fillColor?.ToBrush();
-            var penStroke = new Pen(borderColor?.ToBrush(), strokeWidth);
-
-            g.DrawEllipse(brushFill, penStroke, rect);
+            g.DrawEllipseEx(new Rect(x, y, width, height), borderColor, fillColor, strokeWidth);
         }
 
         #endregion // Draw/Fill ellipse

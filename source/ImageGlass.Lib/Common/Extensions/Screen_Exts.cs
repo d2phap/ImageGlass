@@ -16,6 +16,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+using Avalonia;
 using Avalonia.Platform;
 
 namespace ImageGlass.Common.Extensions;
@@ -30,15 +31,22 @@ public static class Screen_Exts
         public double? GetPhysicalDpi()
         {
             var sizeMm = Core.ShellProvider?.GetScreenPhysicalSize(screen);
-            var pixels = screen.Bounds.Size;
-            if (pixels.Width <= 0 || pixels.Height <= 0 || sizeMm is not { } size || size.IsEmpty) return null;
-
-            // diagonals, so a rotated screen needs no axis matching
-            var pixelDiagonal = double.Hypot(pixels.Width, pixels.Height);
-            var inchDiagonal = double.Hypot(size.Width, size.Height) / 25.4;
-
-            var dpi = pixelDiagonal / inchDiagonal;
-            return double.IsFinite(dpi) && dpi > 0 ? dpi : null;
+            return CalculatePhysicalDpi(screen.Bounds.Size, sizeMm);
         }
+    }
+
+
+    /// <summary>
+    /// Uses diagonals so rotating a display does not change its physical DPI.
+    /// </summary>
+    internal static double? CalculatePhysicalDpi(PixelSize pixels, Size? sizeMm)
+    {
+        if (pixels.Width <= 0 || pixels.Height <= 0 || sizeMm is not { } size || size.IsEmpty) return null;
+
+        var pixelDiagonal = double.Hypot(pixels.Width, pixels.Height);
+        var inchDiagonal = double.Hypot(size.Width, size.Height) / 25.4;
+
+        var dpi = pixelDiagonal / inchDiagonal;
+        return double.IsFinite(dpi) && dpi > 0 ? dpi : null;
     }
 }
