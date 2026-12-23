@@ -36,7 +36,7 @@ using System.Threading.Tasks;
 
 namespace ImageGlass.Common.Photoing;
 
-public partial class Photo : PhDisposable
+public partial class Photo : PhDisposable, ICodecEncodeSource
 {
     // private properties
     private uint _width = 0;
@@ -1295,7 +1295,8 @@ public partial class Photo : PhDisposable
             var lastWriteTime = File.GetLastWriteTime(destFilePath);
 
             // 0. a plugin encoder claiming this extension wins; otherwise fall through unchanged
-            var handled = await CodecEncodePipeline.TryEncodeAsync(this, destFilePath, transforms, quality, token);
+            var handled = await CodecEncodePipeline.TryEncodeAsync(Core.CodecRegistry, this,
+                destFilePath, transforms, quality, token);
 
             // 1. save clipboard photo to file
             if (!handled && IsClipboard && Bitmap is SKImage img)

@@ -27,6 +27,24 @@ namespace ImageGlass.Common.Photoing;
 
 
 /// <summary>
+/// Provides the displayed content and access to full-resolution frames for saving.
+/// </summary>
+internal interface ICodecEncodeSource
+{
+    string FilePath { get; }
+    bool IsClipboard { get; }
+    IDisposable? Bitmap { get; }
+    PhotoMetadata Metadata { get; }
+    PhotoReadOptions ReadOptions { get; }
+
+    /// <summary>
+    /// Decodes an owned frame from the source file, bypassing the displayed preview.
+    /// </summary>
+    Task<SKImage?> DecodeStaticFrameAsync(uint frameIndex, CancellationToken token);
+}
+
+
+/// <summary>
 /// Routes a save through a plugin encoder when one claims the destination extension, leaving the
 /// built-in Magick path untouched otherwise. Keeps <see cref="Photo.SaveAsAsync"/> thin.
 /// </summary>
@@ -37,12 +55,12 @@ internal static class CodecEncodePipeline
     /// when no plugin claims it, so the caller falls back to the built-in path. Throws when a
     /// plugin was selected and genuinely failed.
     /// </summary>
-    public static async Task<bool> TryEncodeAsync(Photo photo, string destFilePath,
+    public static async Task<bool> TryEncodeAsync(CodecRegistry registry, ICodecEncodeSource photo, string destFilePath,
         PhotoTransform? transform, uint quality, CancellationToken token)
     {
         if (photo is null || string.IsNullOrEmpty(destFilePath)) return false;
 
-        var codec = Core.CodecRegistry.SelectEncodeCodec(destFilePath);
+        var codec = registry.SelectEncodeCodec(destFilePath);
 
         // No encoder, or the built-in one: keep today's behavior verbatim, which also preserves
         // the multi-frame re-decode and the ICO downscale that live in MagickCodec.SaveAsync.
@@ -50,7 +68,7 @@ internal static class CodecEncodePipeline
 
         var isMultiFrame = !photo.IsClipboard
             && photo.Metadata.FrameCount > 1
-            && ReferenceEquals(Core.CodecRegistry.SelectMultiFrameEncodeCodec(destFilePath), codec);
+            && ReferenceEquals(registry.SelectMultiFrameEncodeCodec(destFilePath), codec);
 
         var tempPath = SaveStaging.BuildTempPath(destFilePath);
         SaveStaging.SweepStaleTempFiles(destFilePath);
@@ -68,7 +86,6 @@ internal static class CodecEncodePipeline
             }
             if (!result.Succeeded)
             {
-                SaveStaging.TryDelete(tempPath);
                 throw new InvalidDataException(
                     $"IGE: '{codec.CodecName}' could not write the image. {result.Error}".TrimEnd());
             }
@@ -95,7 +112,7 @@ internal static class CodecEncodePipeline
     /// <summary>
     /// Encodes the single image the user is saving.
     /// </summary>
-    private static async Task<CodecEncodeResult> EncodeSingleFrameAsync(ICodec codec, Photo photo,
+    private static async Task<CodecEncodeResult> EncodeSingleFrameAsync(ICodec codec, ICodecEncodeSource photo,
         string tempPath, PhotoTransform? transform, uint quality, CancellationToken token)
     {
         var (source, ownsSource) = await GetSingleFrameAsync(photo, transform, token).ConfigureAwait(false);
@@ -124,7 +141,7 @@ internal static class CodecEncodePipeline
     /// is re-decoded rather than reusing the cached bitmap, which may be a preview or a tone-mapped
     /// HDR frame that would silently downgrade the save.
     /// </summary>
-    private static async Task<(SKImage? Image, bool Owned)> GetSingleFrameAsync(Photo photo,
+    private static async Task<(SKImage? Image, bool Owned)> GetSingleFrameAsync(ICodecEncodeSource photo,
         PhotoTransform? transform, CancellationToken token)
     {
         if (photo.IsClipboard)
@@ -150,7 +167,7 @@ internal static class CodecEncodePipeline
     /// <summary>
     /// Encodes every frame of a multi-frame photo, pulling one frame at a time.
     /// </summary>
-    private static async Task<CodecEncodeResult> EncodeMultiFrameAsync(ICodec codec, Photo photo,
+    private static async Task<CodecEncodeResult> EncodeMultiFrameAsync(ICodec codec, ICodecEncodeSource photo,
         string tempPath, PhotoTransform? transform, uint quality, CancellationToken token)
     {
         var frameCount = (int)Math.Max(1, photo.Metadata.FrameCount);
@@ -186,7 +203,7 @@ internal static class CodecEncodePipeline
     /// Supplies one frame of a multi-frame save. An animator frame stays owned by the animator and
     /// is only valid until the next request, so the encoder copies it before asking for another.
     /// </summary>
-    private static async Task<CodecEncodeFrame?> GetMultiFrameAsync(Photo photo, AnimatorImpl? animator,
+    private static async Task<CodecEncodeFrame?> GetMultiFrameAsync(ICodecEncodeSource photo, AnimatorImpl? animator,
         int index, PhotoTransform? transform, CancellationToken token)
     {
         if (animator is not null)
@@ -230,7 +247,7 @@ internal static class CodecEncodePipeline
     /// <summary>
     /// The raw ICC bytes of the photo, so an encoder can tag its output; <c>null</c> means sRGB.
     /// </summary>
-    private static byte[]? GetIccProfile(Photo photo)
+    private static byte[]? GetIccProfile(ICodecEncodeSource photo)
     {
         try
         {
