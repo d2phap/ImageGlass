@@ -100,6 +100,8 @@ internal sealed class ExternalToolProxy : ITool
     /// </summary>
     public async Task<ToolLaunchResult> TryLaunchAsync(ToolExecutionContext context)
     {
+        if (string.IsNullOrWhiteSpace(_tool.Executable)) return ToolLaunchResult.Fail(null);
+
         // Detached mode: just spawn the executable with arguments and walk away.
         if (!_tool.IsIntegrated)
         {
@@ -142,13 +144,10 @@ internal sealed class ExternalToolProxy : ITool
 
 
     /// <summary>
-    /// Starts the external tool without IPC. On failure the result carries the reason
-    /// (the launch exception message), or a null reason when no executable is configured.
+    /// Starts the external tool without IPC and returns any launch error.
     /// </summary>
     private ToolLaunchResult TryLaunchDetached(ToolExecutionContext context)
     {
-        if (string.IsNullOrEmpty(_tool.Executable)) return ToolLaunchResult.Fail(null);
-
         // Resolve %VAR% tokens, quotes, and .lnk targets so a portable/relative path works.
         var exe = BHelper.ResolvePath(_tool.Executable).Trim();
         var filePath = Core.Photos?.Current?.FilePath ?? string.Empty;

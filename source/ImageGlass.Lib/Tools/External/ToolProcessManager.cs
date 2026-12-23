@@ -80,7 +80,7 @@ public sealed class ToolProcessManager : PhDisposable
     /// </summary>
     internal async Task<(ToolProcessInfo? Info, string? Error)> StartToolAsync(ExternalTool tool)
     {
-        if (string.IsNullOrEmpty(tool.Executable)) return (null, null);
+        if (string.IsNullOrWhiteSpace(tool.Executable)) return (null, null);
 
         var pipeName = CreatePipeName();
 
