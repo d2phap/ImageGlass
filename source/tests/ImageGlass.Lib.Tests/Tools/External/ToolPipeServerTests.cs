@@ -48,6 +48,25 @@ public class ToolPipeServerTests
 
 
     /// <summary>
+    /// Missing payloads still receive replies without clearing active subscriptions.
+    /// </summary>
+    [Fact]
+    public Task MissingPayload_AcknowledgesRequestsAndKeepsSubscriptions()
+    {
+        return RunSessionAsync(async session =>
+        {
+            var subscriptions = new ToolEventSubscriptions { FrameChanged = true };
+            Assert.Null(await session.RequestAsync(MessageTypes.SUBSCRIBE_EVENTS, 1, subscriptions));
+
+            Assert.Null(await session.RequestAsync(MessageTypes.READ_PIXEL, 2));
+            Assert.Null(await session.RequestAsync(MessageTypes.RELEASE_PIXEL_BUFFER, 3));
+            Assert.Null(await session.RequestAsync(MessageTypes.SUBSCRIBE_EVENTS, 4));
+            Assert.True(session.Host.Subscriptions.FrameChanged);
+        });
+    }
+
+
+    /// <summary>
     /// Each subscription replaces the previous set before the host acknowledges it.
     /// </summary>
     [Fact]
