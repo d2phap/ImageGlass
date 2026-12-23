@@ -313,14 +313,15 @@ dotnet run --project ImageGlass.Win32 -- [image_path] [additional_args]
 - **Profiling**: Use Visual Studio's memory profiler for cache leak detection
 
 ### Testing
-- No dedicated test projects in v10 (focus on functional validation)
+- Keep test projects under `source/tests/`, with test files mirroring the library folders.
+- From the repository root, run `dotnet test source/tests/ImageGlass.Lib.Tests -p:Platform=x64` (or `-p:Platform=ARM64` on ARM64).
 - Manual testing via `dotnet run`
 - Test command-line parsing with sample images
 - Profile memory usage with large images and GIF animations
 
 ### Key C# Version & Langversion
 - **LangVersion**: `Preview` (C# 15 features available)
-- **Features**: `runtime-async=on` in all projects (a .NET 11 preview, NativeAOT-supported): `async Task`/`ValueTask` methods compile to runtime-async methods instead of `<X>d__N` state machines; `async void` and async iterators still use the compiler's. Remove it from all four projects to fall back.
+- **Features**: `runtime-async=on` in the library and three platform apps (a .NET 11 preview, NativeAOT-supported): `async Task`/`ValueTask` methods compile to runtime-async methods instead of `<X>d__N` state machines; `async void` and async iterators still use the compiler's. Remove it from all four projects to fall back.
 - **Nullable**: `enable` across projects
 - **AllowUnsafeBlocks**: `true` (for P/Invoke, SkiaSharp interop)
 - **PublishAot**: `true` in all platform projects (Win32, Linux, Mac)

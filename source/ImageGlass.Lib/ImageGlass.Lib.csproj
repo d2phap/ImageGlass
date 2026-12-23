@@ -16,6 +16,9 @@
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="ImageGlass.Lib.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <None Remove="Assets\Delete.png" />
     <None Remove="Assets\Error.png" />
     <None Remove="Assets\Find.png" />

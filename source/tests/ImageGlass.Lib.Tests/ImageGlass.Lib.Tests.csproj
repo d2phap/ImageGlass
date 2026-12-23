@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Platforms>x64;ARM64</Platforms>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <IsTestProject>true</IsTestProject>
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+    <IsPackable>false</IsPackable>
+    <GenerateIgAppBuildInfo>false</GenerateIgAppBuildInfo>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\ImageGlass.Lib\ImageGlass.Lib.csproj" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

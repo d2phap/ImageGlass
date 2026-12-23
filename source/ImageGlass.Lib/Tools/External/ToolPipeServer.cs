@@ -55,8 +55,10 @@ internal sealed class ToolPipeServer : IDisposable
     private readonly Task _writerTask;
     private readonly string _toolId;
 
-    // Pixel buffer management
-    private readonly Dictionary<string, (MemoryMappedFile Mmf, string Path)> _activeBuffers = [];
+    internal sealed record PixelBufferFile(string Path, MemoryMappedFile Mmf, GetPixelBufferResponse Response);
+
+    private readonly Func<bool, Task<PixelBufferFile?>> _exportPixelsAsync;
+    private readonly Dictionary<string, PixelBufferFile> _activeBuffers = [];
 
     /// <summary>
     /// Gets the event subscriptions currently requested by the tool.
@@ -67,9 +69,11 @@ internal sealed class ToolPipeServer : IDisposable
     /// <summary>
     /// Creates a host-side pipe handler around one connected tool stream.
     /// </summary>
-    public ToolPipeServer(NamedPipeServerStream pipeServer, string toolId)
+    public ToolPipeServer(NamedPipeServerStream pipeServer, string toolId,
+        Func<bool, Task<PixelBufferFile?>>? exportPixelsAsync = null)
     {
         _toolId = toolId;
+        _exportPixelsAsync = exportPixelsAsync ?? ExportPixelsAsync;
         _reader = new StreamReader(pipeServer, leaveOpen: true);
         _writer = new StreamWriter(pipeServer, leaveOpen: true) { AutoFlush = true };
         _writerTask = Task.Run(WriteLoopAsync);
@@ -195,22 +199,30 @@ internal sealed class ToolPipeServer : IDisposable
 
 
     /// <summary>
-    /// Exports the current rendered bitmap to a temporary memory-mapped file for the tool.
+    /// Tracks the exported file until the tool releases it or disconnects.
     /// </summary>
     private async Task HandleGetPixelBufferAsync(ToolMessage msg)
     {
         var req = DeserializePayload<GetPixelBufferRequest>(msg);
-        var selectionOnly = req?.SelectionOnly ?? false;
+        var buffer = await _exportPixelsAsync(req?.SelectionOnly ?? false);
+        if (buffer is not null)
+        {
+            _activeBuffers[buffer.Response.MmfPath] = buffer;
+        }
+        SendResponse(msg.RequestId, buffer?.Response);
+    }
 
+
+    /// <summary>
+    /// Exports the current rendered bitmap to a temporary memory-mapped file for the tool.
+    /// </summary>
+    private static async Task<PixelBufferFile?> ExportPixelsAsync(bool selectionOnly)
+    {
         // capture on the UI thread, which copies nothing, then copy the pixels off it
         using var shownState = await Dispatcher.UIThread.InvokeAsync(() => AppAPIProvider.GetViewer()?.CaptureImageState());
         var bitmap = shownState?.CopyPixels(selectionOnly ? ViewerImageRegion.Selection : ViewerImageRegion.WholeImage);
 
-        if (bitmap is null)
-        {
-            SendResponse(msg.RequestId, null);
-            return;
-        }
+        if (bitmap is null) return null;
 
         try
         {
@@ -232,13 +244,9 @@ internal sealed class ToolPipeServer : IDisposable
             var mmf = MemoryMappedFile.CreateFromFile(
                 tempPath, FileMode.Open, null,
                 byteCount, MemoryMappedFileAccess.Read);
-            var toolPath = BHelper.GetRealPlatformPath(tempPath);
-            _activeBuffers[toolPath] = (mmf, tempPath);
-
-            // Return the mapping metadata the tool needs to open and interpret the buffer.
-            SendResponse(msg.RequestId, new GetPixelBufferResponse
+            return new PixelBufferFile(tempPath, mmf, new GetPixelBufferResponse
             {
-                MmfPath = toolPath,
+                MmfPath = BHelper.GetRealPlatformPath(tempPath),
                 Width = bitmap.Width,
                 Height = bitmap.Height,
                 Stride = bitmap.RowBytes,
