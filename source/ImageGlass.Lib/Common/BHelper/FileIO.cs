@@ -95,17 +95,22 @@ public partial class BHelper
 
 
     /// <summary>
-    /// Writes the content to a per-process temp file, then moves it onto the target.
+    /// Writes the content to a unique temp file, then moves it onto the target.
     /// </summary>
     /// <returns><c>false</c> if the target was not replaced, so the caller must fall back.</returns>
     private static bool TryWriteViaTempFile__(string filePath, string content, CancellationToken token)
     {
-        // the pid keeps two instances from staging into the same file
-        var tempPath = $"{filePath}.{Environment.ProcessId}.tmp";
+        var tempPath = Path.Combine(Path.GetDirectoryName(filePath) ?? "", Path.GetRandomFileName() + ".tmp");
+        var ownsTempFile = false;
 
         try
         {
-            File.WriteAllText(tempPath, content, Encoding.UTF8);
+            using (var file = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                ownsTempFile = true;
+                using var writer = new StreamWriter(file, Encoding.UTF8);
+                writer.Write(content);
+            }
 
             for (var attempt = 1; attempt <= SHARED_FILE_MAX_ATTEMPTS; attempt++)
             {
@@ -115,6 +120,7 @@ public partial class BHelper
                 {
                     // a plain rename, so the target is never half-written nor briefly absent
                     File.Move(tempPath, filePath, true);
+                    ownsTempFile = false;
                     return true;
                 }
                 catch (Exception ex) when (IsTransientFileError__(ex))
@@ -130,8 +136,10 @@ public partial class BHelper
         }
         finally
         {
-            // clears an abandoned staging file
-            try { File.Delete(tempPath); } catch { }
+            if (ownsTempFile)
+            {
+                try { File.Delete(tempPath); } catch { }
+            }
         }
 
         return false;

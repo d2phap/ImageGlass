@@ -29,44 +29,31 @@ public partial class BHelper
 
     /// <summary>
     /// Creates a new <see cref="Color"/> from the given hex color string (with alpha),
-    /// supports parsing <c>accent:opacity</c> sytax.
+    /// supports parsing <c>accent:opacity</c> syntax.
     /// </summary>
     /// <returns>
     /// <c>Color(0,0,0,0)</c> if the <paramref name="colorStr"/> is invalid.
     /// </returns>
-    public static Color ColorFromHex(string colorStr, Color? accent = null, bool skipAlpha = false)
+    public static Color ColorFromHex(string? colorStr, Color? accent = null, bool skipAlpha = false)
     {
-        // not using accent color
+        if (string.IsNullOrWhiteSpace(colorStr)) return default;
+
         if (!colorStr.StartsWith(Const.THEME_SYSTEM_ACCENT, StringComparison.OrdinalIgnoreCase))
         {
             return ColorFromHex(colorStr, skipAlpha);
         }
 
 
-        // example: accent:180
-        var valueArr = colorStr.Split(':', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        byte accentR = 0;
-        byte accentG = 0;
-        byte accentB = 0;
-        byte accentA = 255;
+        var parts = colorStr.Split(':', StringSplitOptions.TrimEntries);
+        if (!parts[0].Equals(Const.THEME_SYSTEM_ACCENT, StringComparison.OrdinalIgnoreCase)
+            || parts.Length > 2) return default;
 
-        if (accent != null)
-        {
-            accentR = accent.Value.R;
-            accentG = accent.Value.G;
-            accentB = accent.Value.B;
-            accentA = accent.Value.A;
-        }
+        var color = accent ?? Colors.Black;
+        if (parts.Length == 1 || skipAlpha) return color;
 
-        // adjust accent color alpha
-        if (!skipAlpha && valueArr.Length > 1)
-        {
-            _ = byte.TryParse(valueArr[1], out byte accentAlpha);
-            accentA = accentAlpha;
-        }
-
-        return Color.FromArgb(accentA, accentR, accentG, accentB);
-
+        return byte.TryParse(parts[1], out var alpha)
+            ? Color.FromArgb(alpha, color.R, color.G, color.B)
+            : default;
     }
 
 
@@ -76,7 +63,7 @@ public partial class BHelper
     /// <returns>
     /// <c>Color(0,0,0,0)</c> if the <paramref name="hex"/> is invalid.
     /// </returns>
-    public static Color ColorFromHex(string hex, bool skipAlpha)
+    public static Color ColorFromHex(string? hex, bool skipAlpha)
     {
         if (string.IsNullOrWhiteSpace(hex)) return new Color();
 
@@ -129,7 +116,7 @@ public partial class BHelper
 
             if (skipAlpha) colorA = 255;
         }
-        catch { }
+        catch (FormatException) { return default; }
 
         return Color.FromArgb(colorA, colorR, colorG, colorB);
     }

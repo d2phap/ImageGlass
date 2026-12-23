@@ -19,7 +19,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 using System;
 using System.Globalization;
-using System.Linq;
 
 namespace ImageGlass.Common;
 
@@ -35,9 +34,9 @@ public partial class BHelper
         var mod = 1024d;
         var sized = size * 1d;
 
-        var units = new string[] { "bytes", "KB", "MB", "GB", "TB", "PB" };
+        var units = new string[] { "bytes", "KB", "MB", "GB", "TB", "PB", "EB" };
         int i;
-        for (i = 0; sized > mod; i++)
+        for (i = 0; sized >= mod; i++)
         {
             sized /= mod;
         }
@@ -161,27 +160,24 @@ public partial class BHelper
     /// </summary>
     public static int[] SimplifyFractions(params int[] numbers)
     {
-        // get the greatest common divisor of the input numbers
-        var gcd = numbers.Aggregate((currentGcd, arg) => CalculateGcd(currentGcd, arg));
-
-        for (int i = 0; i < numbers.Length; i++)
+        long gcd = 0;
+        foreach (var number in numbers)
         {
-            numbers[i] /= gcd;
+            var value = Math.Abs((long)number);
+            while (value != 0)
+            {
+                (gcd, value) = (value, gcd % value);
+            }
+        }
+
+        if (gcd <= 1) return numbers;
+
+        for (var i = 0; i < numbers.Length; i++)
+        {
+            numbers[i] = (int)(numbers[i] / gcd);
         }
 
         return numbers;
-
-
-        int CalculateGcd(int a, int b)
-        {
-            while (b > 0)
-            {
-                int rem = a % b;
-                a = b;
-                b = rem;
-            }
-            return a;
-        }
     }
 
 

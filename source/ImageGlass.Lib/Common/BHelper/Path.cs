@@ -216,7 +216,7 @@ public partial class BHelper
 
         // a sibling such as "/appdata" must not match the "/app" prefix
         var rest = path[from.Length..];
-        if (rest.Length > 0 && rest[0] != Path.DirectorySeparatorChar) return path;
+        if (rest.Length > 0 && rest[0] != Path.DirectorySeparatorChar && rest[0] != Path.AltDirectorySeparatorChar) return path;
 
         return to + rest;
     }
@@ -231,35 +231,28 @@ public partial class BHelper
     {
         try
         {
-            // If path is file
-            if (type == PathType.File)
+            if (type == PathType.File && File.Exists(path))
             {
-                using (File.OpenWrite(path)) { }
+                using var file = File.Open(path, FileMode.Open, FileAccess.Write);
+                return true;
             }
 
-            // if path is directory
-            else
+            var isDirectory = type == PathType.Dir;
+            if (!isDirectory && type != PathType.File) return false;
+
+            var createDirectory = isDirectory && !Directory.Exists(path);
+            if (createDirectory) Directory.CreateDirectory(path);
+            try
             {
-                var isDirExist = Directory.Exists(path);
-
-                if (!isDirExist)
-                {
-                    Directory.CreateDirectory(path);
-                }
-
-                var sampleFile = Path.Combine(path, "test_write_file.temp");
-
-                using (File.Create(sampleFile)) { }
-                File.Delete(sampleFile);
-
-                if (!isDirExist)
-                {
-                    Directory.Delete(path, true);
-                }
+                var probePath = isDirectory ? Path.Combine(path, Path.GetRandomFileName()) : path;
+                using var probe = File.OpenHandle(probePath, FileMode.CreateNew, FileAccess.Write,
+                    FileShare.None, FileOptions.DeleteOnClose);
+                return true;
             }
-
-
-            return true;
+            finally
+            {
+                if (createDirectory) Directory.Delete(path);
+            }
         }
         catch
         {
@@ -331,8 +324,6 @@ public partial class BHelper
     /// </summary>
     public static (List<string> DirPaths, List<string> FilePaths) GetDistinctDirsFromPaths(IEnumerable<string> pathList)
     {
-        if (!pathList.Any()) return ([], []);
-
         var hashedDirsList = new HashSet<string>();
         var hashedFilesList = new HashSet<string>();
 
@@ -399,7 +390,7 @@ public partial class BHelper
     public static string? GetSiblingDir(string? currentPath, int direction,
         ICollection<string> allowedExtensions, bool includeHidden)
     {
-        if (string.IsNullOrEmpty(currentPath)) return null;
+        if (string.IsNullOrEmpty(currentPath) || direction is not (1 or -1)) return null;
 
         // accept a file path too: use its containing folder
         var currentDir = CheckPath(currentPath) == PathType.File
@@ -540,7 +531,7 @@ public partial class BHelper
         const string protocol = Const.APP_PROTOCOL + ":";
 
         // if inputPath is URI Scheme
-        if (path.StartsWith(protocol))
+        if (path.StartsWith(protocol, StringComparison.OrdinalIgnoreCase))
         {
             // Retrieve the real path
             path = Uri.UnescapeDataString(path)[protocol.Length..];
@@ -558,7 +549,7 @@ public partial class BHelper
             path = Environment.ExpandEnvironmentVariables(path);
         }
 
-        if (string.Equals(Path.GetExtension(inputPath), Win32ShortcutExtension, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(Path.GetExtension(path), Win32ShortcutExtension, StringComparison.OrdinalIgnoreCase))
         {
             path = Core.ShellProvider?.GetTargetPathFromShortcut(path) ?? path;
         }

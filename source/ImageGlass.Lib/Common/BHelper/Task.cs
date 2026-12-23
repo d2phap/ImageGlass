@@ -19,7 +19,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 using Avalonia.Threading;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime;
 using System.Threading;
@@ -35,7 +34,7 @@ public partial class BHelper
     #region Debouncer
 
     // Key: The specific Action/Delegate instance.
-    private static readonly ConcurrentDictionary<object, CancellationTokenSource> _tokens = new();
+    private static readonly Dictionary<object, CancellationTokenSource> _tokens = new();
 
 
     /// <summary>
@@ -66,33 +65,29 @@ public partial class BHelper
     /// </summary>
     private static void DebounceInternal(object key, int delayMs, Action workload, bool runUIThread)
     {
-        // 1. Cancel and dispose the previous timer for this delegate
-        if (_tokens.TryRemove(key, out var oldCts))
-        {
-            oldCts.Cancel();
-            oldCts.Dispose();
-        }
-
-        // 2. Create new token (capture the token struct so the continuation never touches the
-        // CTS getter, which throws ObjectDisposedException once a newer call disposes this cts)
+        ArgumentOutOfRangeException.ThrowIfLessThan(delayMs, Timeout.Infinite);
         var cts = new CancellationTokenSource();
-        var token = cts.Token;
-        _tokens[key] = cts;
+        var delay = Task.Delay(delayMs, cts.Token);
 
-        // 3. Start delay
-        Task.Delay(delayMs, token).ContinueWith(t =>
+        CancellationTokenSource? previous;
+        lock (_tokens)
         {
-            // Check cancellation immediately upon waking
-            if (token.IsCancellationRequested) return;
+            _tokens.TryGetValue(key, out previous);
+            _tokens[key] = cts;
+        }
+        previous?.Cancel();
+        previous?.Dispose();
 
-            // Cleanup dictionary: only remove+dispose if we are still the active entry
-            // (never dispose a newer call's cts)
-            if (_tokens.TryRemove(new KeyValuePair<object, CancellationTokenSource>(key, cts)))
+        delay.ContinueWith(_ =>
+        {
+            lock (_tokens)
             {
-                cts.Dispose();
+                // The delay may have completed before its replacement canceled it.
+                if (!_tokens.TryGetValue(key, out var active) || active != cts) return;
+                _tokens.Remove(key);
             }
+            cts.Dispose();
 
-            // 4. Execute
             if (runUIThread)
             {
                 // 'Post' is fire-and-forget and slightly faster than InvokeAsync for this case
@@ -118,24 +113,20 @@ public partial class BHelper
     public static void GcCollect(int delayMs = 500)
     {
         var newCts = new CancellationTokenSource();
+        var token = newCts.Token;
         var oldCts = Interlocked.Exchange(ref _cancelGcCollect, newCts);
 
         oldCts?.Cancel();
         oldCts?.Dispose();
 
-        _ = GCCollectAsync(delayMs, newCts.Token);
+        _ = GCCollectAsync(delayMs, token);
     }
 
 
     private static async Task GCCollectAsync(int delayMs, CancellationToken token)
     {
-        // check if task is cancelled
-        if (token.IsCancellationRequested) return;
-
         await Task.Delay(delayMs, token);
-
-        // check if task is cancelled
-        if (token.IsCancellationRequested) return;
+        token.ThrowIfCancellationRequested();
 
         // Collect system garbage
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;

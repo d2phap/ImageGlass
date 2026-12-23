@@ -97,7 +97,7 @@ public partial class BHelper
     /// </summary>
     public static List<int> GenerateWrappedIndexes(int centerIndex, uint range, uint count, bool includeCenterIndex)
     {
-        if (centerIndex < 0 || centerIndex > count - 1) return [];
+        if (centerIndex < 0 || centerIndex >= count) return [];
 
         var unloadSet = new HashSet<int>();
 
@@ -107,10 +107,11 @@ public partial class BHelper
             unloadSet.Add(centerIndex);
         }
 
-        // generate range [-range, centerIndex, +range]
+        // Beyond half a cycle every neighbor has already been visited.
+        range = Math.Min(range, count / 2);
         for (var i = 1; i <= range; i++)
         {
-            var rightIndex = ComputeIndexInRange(centerIndex + i, count, true);
+            var rightIndex = (int)(((long)centerIndex + i) % count);
             var leftIndex = ComputeIndexInRange(centerIndex - i, count, true);
 
             unloadSet.Add(rightIndex);
@@ -171,6 +172,8 @@ public partial class BHelper
     /// </summary>
     public static Size ResizeRatio(Size size, double newSize)
     {
+        if (size == default) return default;
+
         if (size.Width >= size.Height)
         {
             return new Size(newSize, newSize * size.Height / size.Width);
@@ -246,7 +249,7 @@ public partial class BHelper
             {OS} {osArch} {Environment.OSVersion.Version}, .NET {Environment.Version}
             """;
 
-        var errorLines = ex.StackTrace?.Split("\r\n", StringSplitOptions.RemoveEmptyEntries) ?? [];
+        var errorLines = ex.StackTrace?.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries) ?? [];
         var errDetails = $"""
             {ex.Source} ▶ {ex.GetType().FullName} ▶ {ex.Message}
 

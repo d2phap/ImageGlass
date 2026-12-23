@@ -90,7 +90,8 @@ public partial class BHelper
     private static async Task PlayLinuxSoundAsync(string filePath)
     {
         // a remembered player can be uninstalled mid-session, so re-probe rather than stay mute
-        if (_linuxSoundPlayer is { } cached
+        var cached = _linuxSoundPlayer;
+        if (cached is not null
             && await TryPlayLinuxSoundAsync(cached, filePath).ConfigureAwait(false))
         {
             return;
@@ -99,6 +100,7 @@ public partial class BHelper
 
         foreach (var player in LINUX_SOUND_PLAYERS)
         {
+            if (player == cached) continue;
             if (await TryPlayLinuxSoundAsync(player, filePath).ConfigureAwait(false))
             {
                 _linuxSoundPlayer = player;

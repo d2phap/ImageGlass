@@ -245,6 +245,8 @@ public partial class BHelper
     /// <param name="showError">Show the OS error dialog on launch failure (shell-execute only).</param>
     public static async Task<int> RunExeAsync(string path, IReadOnlyList<string>? args = null, bool asAdmin = false, bool waitForExit = false, bool showError = false)
     {
+        if (string.IsNullOrWhiteSpace(path)) return (int)IgExitCode.Error;
+
         using var proc = new Process();
         ConfigureExeStart(proc.StartInfo, path.Trim(), args ?? [], asAdmin);
         proc.StartInfo.ErrorDialog = showError && proc.StartInfo.UseShellExecute;
@@ -399,8 +401,12 @@ public partial class BHelper
             var hasOther = false;
             foreach (var proc in procs)
             {
-                if (proc.Id != current.Id) hasOther = true;
-                proc.Dispose();
+                try
+                {
+                    if (proc.Id != current.Id) hasOther = true;
+                }
+                catch { }
+                finally { proc.Dispose(); }
             }
 
             return hasOther;
