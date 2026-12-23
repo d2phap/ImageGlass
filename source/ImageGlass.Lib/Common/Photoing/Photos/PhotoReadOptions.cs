@@ -93,12 +93,18 @@ public record PhotoReadOptions
     /// <summary>
     /// Builds the options from the current user settings; every decode of a listed photo must use these.
     /// </summary>
-    public static PhotoReadOptions FromConfig(int frameIndex = 0) => new()
+    public static PhotoReadOptions FromConfig(int frameIndex = 0) => FromConfig(Core.Config, frameIndex);
+
+
+    /// <summary>
+    /// Captures the preview preferences for a single read.
+    /// </summary>
+    internal static PhotoReadOptions FromConfig(Config config, int frameIndex) => new()
     {
         FrameIndex = frameIndex,
-        OnlyLoadRawPreview = Core.Config.EnableOnlyLoadRawPreview,
-        OnlyLoadNonRawPreview = Core.Config.EnableOnlyLoadNonRawPreview,
-        PreviewMinWidth = Core.Config.PreviewMinWidth,
-        PreviewMinHeight = Core.Config.PreviewMinHeight,
+        OnlyLoadRawPreview = config.EnableOnlyLoadRawPreview,
+        OnlyLoadNonRawPreview = config.EnableOnlyLoadNonRawPreview,
+        PreviewMinWidth = config.PreviewMinWidth,
+        PreviewMinHeight = config.PreviewMinHeight,
     };
 }

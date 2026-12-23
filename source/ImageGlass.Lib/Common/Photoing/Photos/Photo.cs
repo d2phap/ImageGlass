@@ -100,6 +100,11 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
     });
 
 
+    internal virtual CodecRegistry Codecs => Core.CodecRegistry;
+
+    internal virtual (bool EnableVectorRenderer, bool IsDestColorProfileSupported) DecodeSettings
+        => (Core.Config.EnableVectorRenderer, Core.IsDestColorProfileSupported);
+
 
     #region Public Propterties
 
@@ -506,10 +511,11 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
 
     private CodecSelectionContext CreateCodecSelectionContext(PhotoMetadata meta)
     {
+        var settings = DecodeSettings;
         return new CodecSelectionContext
         {
-            EnableVectorRenderer = Core.Config.EnableVectorRenderer,
-            IsDestColorProfileSupported = Core.IsDestColorProfileSupported,
+            EnableVectorRenderer = settings.EnableVectorRenderer,
+            IsDestColorProfileSupported = settings.IsDestColorProfileSupported,
             LoadRawThumbnailOnly = ReadOptions.OnlyLoadRawPreview && meta.RawThumbnail is not null,
             LoadOtherThumbnailOnly = ReadOptions.OnlyLoadNonRawPreview && (meta.ExifProfile?.ThumbnailLength ?? 0) > 0,
             PreviewMinWidth = ReadOptions.PreviewMinWidth,
@@ -574,14 +580,14 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
         var options = ReadOptions;
         var context = CreateCodecSelectionContext(meta);
 
-        using var result = await Core.CodecRegistry.DecodeAsync(meta, options, context, token).ConfigureAwait(false)
+        using var result = await Codecs.DecodeAsync(meta, options, context, token).ConfigureAwait(false)
             ?? await DecodeWithFallbackCodecAsync(meta, options, context, token).ConfigureAwait(false);
 
         // describe before ApplyDecodeResult nulls out the result fields (moves them to Bitmap)
         if (PhotoTrace.Enabled) PhotoTrace.Mark("decode:done", FilePath, $"kind={DescribeDecodeResult(result)}");
 
         // a codec that claimed the file but decoded no frame would leave the viewer blank
-        var fallbackCodec = Core.CodecRegistry.FallbackDecodeCodec;
+        var fallbackCodec = Codecs.FallbackDecodeCodec;
         if (IsEmptyDecodeResult(result) && !ReferenceEquals(result.Codec, fallbackCodec))
         {
             token.ThrowIfCancellationRequested();
@@ -609,7 +615,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
     {
         token.ThrowIfCancellationRequested();
 
-        var codec = Core.CodecRegistry.FallbackDecodeCodec;
+        var codec = Codecs.FallbackDecodeCodec;
         PhotoTrace.Mark("decode:codec", FilePath,
             $"{codec.CodecId} (decodePriority={codec.DecodePriority}, plugin=False, "
             + $"fallback=True, frameIndex={options.FrameIndex})");
@@ -1121,7 +1127,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
                 // load metadata off-thread
                 _taskMetadata = Task.Run(async () =>
                 {
-                    var meta = await Core.CodecRegistry.LoadMetadataAsync(FilePath, ReadOptions,
+                    var meta = await Codecs.LoadMetadataAsync(FilePath, ReadOptions,
                         CancellationToken.None).ConfigureAwait(false);
                     if (meta is not null) return meta;
 
@@ -1154,8 +1160,8 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
 
         // Magick lists icon frames in file order, a plugin may not (WIC does not)
         var context = CreateCodecSelectionContext(meta);
-        var codec = Core.CodecRegistry.SelectDecodeCodec(meta, context) ?? Core.CodecRegistry.FallbackDecodeCodec;
-        var decodesWithMagick = ReferenceEquals(codec, Core.CodecRegistry.FallbackDecodeCodec);
+        var codec = Codecs.SelectDecodeCodec(meta, context) ?? Codecs.FallbackDecodeCodec;
+        var decodesWithMagick = ReferenceEquals(codec, Codecs.FallbackDecodeCodec);
         if (!decodesWithMagick) return 0;
 
         return frameIndex;
@@ -1197,7 +1203,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
         {
             var options = ReadOptions with { FrameIndex = newFrameIndex };
             var context = CreateCodecSelectionContext(Metadata);
-            using (var result = await Core.CodecRegistry.DecodeAsync(Metadata, options, context, CancellationToken.None).ConfigureAwait(false))
+            using (var result = await Codecs.DecodeAsync(Metadata, options, context, CancellationToken.None).ConfigureAwait(false))
             {
                 if (result?.SingleFrame is SKImage sf)
                 {
@@ -1259,7 +1265,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
         {
             var options = (readOptions ?? ReadOptions) with { FrameIndex = newFrameIndex };
             var context = CreateCodecSelectionContext(Metadata);
-            using (var result = await Core.CodecRegistry.DecodeAsync(Metadata, options, context, token).ConfigureAwait(false))
+            using (var result = await Codecs.DecodeAsync(Metadata, options, context, token).ConfigureAwait(false))
             {
                 if (result?.SingleFrame is SKImage sf)
                 {
@@ -1295,7 +1301,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
             var lastWriteTime = File.GetLastWriteTime(destFilePath);
 
             // 0. a plugin encoder claiming this extension wins; otherwise fall through unchanged
-            var handled = await CodecEncodePipeline.TryEncodeAsync(Core.CodecRegistry, this,
+            var handled = await CodecEncodePipeline.TryEncodeAsync(Codecs, this,
                 destFilePath, transforms, quality, token);
 
             // 1. save clipboard photo to file
@@ -1573,6 +1579,8 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
 
     private async Task ClearGalleryThumbnailAsync()
     {
+        if (GalleryThumbnail is null && _galleryThumbnailRequestSize == 0) return;
+
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             GalleryThumbnail = null;

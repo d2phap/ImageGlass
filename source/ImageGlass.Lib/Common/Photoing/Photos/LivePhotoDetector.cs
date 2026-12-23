@@ -141,6 +141,20 @@ public static class LivePhotoDetector
     public static async Task<string?> ExtractEmbeddedVideoAsync(
         string imagePath, long offsetFromEnd, CancellationToken ct = default)
     {
+        var path = await ExtractEmbeddedVideoAsync(imagePath, offsetFromEnd,
+            () => BHelper.ConfigDir(Dir.Temporary, $"ig_livephoto_{Guid.NewGuid():N}.mp4"), ct).ConfigureAwait(false);
+
+        // The external player may see a different path from the one used for cleanup.
+        return path is null ? null : BHelper.GetRealPlatformPath(path);
+    }
+
+
+    /// <summary>
+    /// Allocates a temporary path only after validating the embedded video header.
+    /// </summary>
+    internal static async Task<string?> ExtractEmbeddedVideoAsync(
+        string imagePath, long offsetFromEnd, Func<string> createTempPath, CancellationToken ct)
+    {
         if (string.IsNullOrWhiteSpace(imagePath) || offsetFromEnd <= 0)
             return null;
 
@@ -164,7 +178,7 @@ public static class LivePhotoDetector
 
             // Seek back and extract full video
             fs.Seek(videoStart, SeekOrigin.Begin);
-            var tempPath = BHelper.ConfigDir(Dir.Temporary, $"ig_livephoto_{Guid.NewGuid():N}.mp4");
+            var tempPath = createTempPath();
 
             using (var outFs = new FileStream(tempPath, FileMode.CreateNew,
                 FileAccess.Write, FileShare.None, 8192,
@@ -178,7 +192,7 @@ public static class LivePhotoDetector
             ct.ThrowIfCancellationRequested();
             RegisterTempFile(tempPath);
             partialPath = null;
-            return BHelper.GetRealPlatformPath(tempPath);
+            return tempPath;
         }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
