@@ -259,7 +259,7 @@ public partial class PhotoMetadata : PhDisposable
         PreviewWidth = PreviewHeight = 0;
         ExifProfile = null;
         FrameCount = 0;
-        Frames.Clear();
+        Frames = Frames.Clear();
 
         EmbeddedVideoOffsetFromEnd = 0;
         HdrTransferFn = HdrTransferFunction.None;
@@ -314,7 +314,7 @@ public partial class PhotoMetadata : PhDisposable
         try
         {
             var fi = new FileInfo(FilePath);
-            hasOutdatedCache = FileLastWriteTimeUtc < fi.LastWriteTimeUtc;
+            hasOutdatedCache = !fi.Exists || FileLastWriteTimeUtc < fi.LastWriteTimeUtc;
         }
         catch { }
 

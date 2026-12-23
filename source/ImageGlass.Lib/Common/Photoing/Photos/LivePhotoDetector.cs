@@ -144,61 +144,52 @@ public static class LivePhotoDetector
         if (string.IsNullOrWhiteSpace(imagePath) || offsetFromEnd <= 0)
             return null;
 
+        string? partialPath = null;
         try
         {
-            var fileLength = new FileInfo(imagePath).Length;
-            var videoStart = fileLength - offsetFromEnd;
-            if (videoStart < 0) return null;
-
-            // Read and validate MP4 signature
             using var fs = new FileStream(imagePath, FileMode.Open,
                 FileAccess.Read, FileShare.Read, 8192,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
 
+            var videoStart = fs.Length - offsetFromEnd;
+            if (videoStart < 0) return null;
             fs.Seek(videoStart, SeekOrigin.Begin);
 
             // Validate: bytes 4..7 should be "ftyp"
             var header = new byte[8];
-            var bytesRead = await fs.ReadAsync(header.AsMemory(0, 8), ct).ConfigureAwait(false);
-            if (bytesRead < 8) return null;
+            await fs.ReadExactlyAsync(header, ct).ConfigureAwait(false);
 
             if (!header.AsSpan(4, 4).SequenceEqual(FtypSignature))
                 return null;
 
             // Seek back and extract full video
             fs.Seek(videoStart, SeekOrigin.Begin);
-            var videoLength = (int)offsetFromEnd;
             var tempPath = BHelper.ConfigDir(Dir.Temporary, $"ig_livephoto_{Guid.NewGuid():N}.mp4");
 
-            using (var outFs = new FileStream(tempPath, FileMode.Create,
+            using (var outFs = new FileStream(tempPath, FileMode.CreateNew,
                 FileAccess.Write, FileShare.None, 8192,
                 FileOptions.Asynchronous))
             {
-                var buffer = new byte[81920];
-                var remaining = videoLength;
-
-                while (remaining > 0)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    var toRead = Math.Min(buffer.Length, remaining);
-                    bytesRead = await fs.ReadAsync(buffer.AsMemory(0, toRead), ct).ConfigureAwait(false);
-                    if (bytesRead == 0) break;
-
-                    await outFs.WriteAsync(buffer.AsMemory(0, bytesRead), ct).ConfigureAwait(false);
-                    remaining -= bytesRead;
-                }
+                partialPath = tempPath;
+                await fs.CopyToAsync(outFs, ct).ConfigureAwait(false);
+                if (outFs.Length != offsetFromEnd) return null;
             }
 
-            // cleanup deletes through the path we wrote; the caller gets the form an external player sees
+            ct.ThrowIfCancellationRequested();
             RegisterTempFile(tempPath);
+            partialPath = null;
             return BHelper.GetRealPlatformPath(tempPath);
         }
-        catch (OperationCanceledException)
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+        finally
         {
-            throw;
+            if (partialPath is not null)
+            {
+                try { File.Delete(partialPath); }
+                catch { }
+            }
         }
-
-        return null;
     }
 
 
