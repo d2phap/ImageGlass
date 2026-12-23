@@ -163,7 +163,7 @@ public sealed class ProjectorWindow : PhWindow
             IsInteractive = false,
             EnableNavButtons = false,
             PanMargin = 0,
-            ZoomMode = GetStartZoomMode(),
+            ZoomMode = GetStartZoomMode(Core.Config.ZoomMode),
             CheckerboardMode = Core.Config.CheckerboardMode,
             CheckerboardSize = Core.Config.CheckerboardSize,
             InterpolationScaleDown = Core.Config.ImageInterpolationScaleDown,
@@ -434,16 +434,25 @@ public sealed class ProjectorWindow : PhWindow
     /// </summary>
     private void PlaceOnScreen(Screen screen)
     {
-        var workArea = screen.WorkingArea;
+        var bounds = GetNormalBounds(screen.WorkingArea);
+        Position = bounds.Position;
+        Width = bounds.Width / screen.Scaling;
+        Height = bounds.Height / screen.Scaling;
+    }
+
+
+    /// <summary>
+    /// Centers the window in desktop pixels before applying the target screen's scale.
+    /// </summary>
+    internal static PixelRect GetNormalBounds(PixelRect workArea)
+    {
         var pixelWidth = (int)(workArea.Width * NORMAL_SIZE_RATIO);
         var pixelHeight = (int)(workArea.Height * NORMAL_SIZE_RATIO);
 
-        // the position is in desktop pixels, the size in DIP of the target screen
-        Position = new PixelPoint(
+        return new PixelRect(
             workArea.X + (workArea.Width - pixelWidth) / 2,
-            workArea.Y + (workArea.Height - pixelHeight) / 2);
-        Width = pixelWidth / screen.Scaling;
-        Height = pixelHeight / screen.Scaling;
+            workArea.Y + (workArea.Height - pixelHeight) / 2,
+            pixelWidth, pixelHeight);
     }
 
 
@@ -492,10 +501,9 @@ public sealed class ProjectorWindow : PhWindow
     /// <summary>
     /// Gets the zoom mode a projector starts with, used while it does not follow the main viewer: that of the main window.
     /// </summary>
-    private static ZoomMode GetStartZoomMode()
+    internal static ZoomMode GetStartZoomMode(ZoomMode mode)
     {
         // a locked zoom keeps the zoom factor it has, which means nothing on a projector no one zooms
-        var mode = Core.Config.ZoomMode;
         if (mode == ZoomMode.LockZoom) return ZoomMode.AutoZoom;
 
         return mode;

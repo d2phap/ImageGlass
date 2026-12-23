@@ -130,7 +130,7 @@ public partial class ColorPickerToolControl : PhControl, IToolControl
     /// <summary>
     /// Gets the selected color in RGB format.
     /// </summary>
-    public string? ColorRGB => FormatColor(ColorFormat.RGB, Options.ShowRgbWithAlpha);
+    public string? ColorRGB => Options.FormatColor(SelectedColor, ColorFormat.RGB);
     public static readonly DirectProperty<ColorPickerToolControl, string?> ColorRGBProperty =
         AvaloniaProperty.RegisterDirect<ColorPickerToolControl, string?>(nameof(ColorRGB), i => i.ColorRGB);
 
@@ -138,7 +138,7 @@ public partial class ColorPickerToolControl : PhControl, IToolControl
     /// <summary>
     /// Gets the selected color in HEX format.
     /// </summary>
-    public string? ColorHEX => FormatColor(ColorFormat.HEX, Options.ShowHexWithAlpha);
+    public string? ColorHEX => Options.FormatColor(SelectedColor, ColorFormat.HEX);
     public static readonly DirectProperty<ColorPickerToolControl, string?> ColorHEXProperty =
         AvaloniaProperty.RegisterDirect<ColorPickerToolControl, string?>(nameof(ColorHEX), i => i.ColorHEX);
 
@@ -146,7 +146,7 @@ public partial class ColorPickerToolControl : PhControl, IToolControl
     /// <summary>
     /// Gets the selected color in HSL format.
     /// </summary>
-    public string? ColorHSL => FormatColor(ColorFormat.HSL, Options.ShowHslWithAlpha);
+    public string? ColorHSL => Options.FormatColor(SelectedColor, ColorFormat.HSL);
     public static readonly DirectProperty<ColorPickerToolControl, string?> ColorHSLProperty =
         AvaloniaProperty.RegisterDirect<ColorPickerToolControl, string?>(nameof(ColorHSL), i => i.ColorHSL);
 
@@ -154,7 +154,7 @@ public partial class ColorPickerToolControl : PhControl, IToolControl
     /// <summary>
     /// Gets the selected color in HSV format.
     /// </summary>
-    public string? ColorHSV => FormatColor(ColorFormat.HSV, Options.ShowHsvWithAlpha);
+    public string? ColorHSV => Options.FormatColor(SelectedColor, ColorFormat.HSV);
     public static readonly DirectProperty<ColorPickerToolControl, string?> ColorHSVProperty =
         AvaloniaProperty.RegisterDirect<ColorPickerToolControl, string?>(nameof(ColorHSV), i => i.ColorHSV);
 
@@ -162,7 +162,7 @@ public partial class ColorPickerToolControl : PhControl, IToolControl
     /// <summary>
     /// Gets the selected color in CMYK format.
     /// </summary>
-    public string? ColorCMYK => FormatColor(ColorFormat.CMYK, Options.ShowCmykWithAlpha);
+    public string? ColorCMYK => Options.FormatColor(SelectedColor, ColorFormat.CMYK);
     public static readonly DirectProperty<ColorPickerToolControl, string?> ColorCMYKProperty =
         AvaloniaProperty.RegisterDirect<ColorPickerToolControl, string?>(nameof(ColorCMYK), i => i.ColorCMYK);
 
@@ -170,7 +170,7 @@ public partial class ColorPickerToolControl : PhControl, IToolControl
     /// <summary>
     /// Gets the selected color in CIELAB format.
     /// </summary>
-    public string? ColorCIELAB => FormatColor(ColorFormat.CIELAB, Options.ShowCIELabWithAlpha);
+    public string? ColorCIELAB => Options.FormatColor(SelectedColor, ColorFormat.CIELAB);
     public static readonly DirectProperty<ColorPickerToolControl, string?> ColorCIELABProperty =
         AvaloniaProperty.RegisterDirect<ColorPickerToolControl, string?>(nameof(ColorCIELAB), i => i.ColorCIELAB);
 
@@ -279,27 +279,6 @@ public partial class ColorPickerToolControl : PhControl, IToolControl
         if (c.IsEmpty) return Core.Theme.InvertedBaseColor;
         if (c.A < 130) return Core.Theme.BaseColor.InvertBlackOrWhite();
         return CurrentColor.InvertBlackOrWhite();
-    }
-
-
-    /// <summary>
-    /// Formats the currently selected color as a string in the specified color format.
-    /// </summary>
-    private string FormatColor(ColorFormat format, bool includeAlpha = true)
-    {
-        var skipAlpha = !includeAlpha;
-        var code = format switch
-        {
-            ColorFormat.RGB => SelectedColor.ToRgbaString(skipAlpha),
-            ColorFormat.HEX => SelectedColor.ToHex(skipAlpha),
-            ColorFormat.HSL => SelectedColor.ToHslString(skipAlpha),
-            ColorFormat.HSV => SelectedColor.ToHsvString(skipAlpha),
-            ColorFormat.CMYK => SelectedColor.ToCmykString(skipAlpha),
-            ColorFormat.CIELAB => SelectedColor.ToCIELABString(skipAlpha),
-            _ => string.Empty,
-        };
-
-        return code;
     }
 
 

@@ -343,50 +343,10 @@ public partial class CropImageToolControl : PhControl, IToolControl
     private void UpdateAspectRatioValues()
     {
         var ratio = (SelectionAspectRatio)PART_CmdAspectRatio.SelectedIndex;
-        var ratioW = Options.AspectRatioValues[0];
-        var ratioH = Options.AspectRatioValues[1];
-
-        if (ratio == SelectionAspectRatio.Original)
-        {
-            var srcW = (int)Viewer.BitmapSize.Width;
-            var srcH = (int)Viewer.BitmapSize.Height;
-
-            if (srcW > 0 && srcH > 0)
-            {
-                var results = BHelper.SimplifyFractions(srcW, srcH);
-                ratioW = results[0];
-                ratioH = results[1];
-            }
-        }
-        else if (ratio == SelectionAspectRatio.Custom)
-        {
-            ratioW = (int)(PART_NumRatioFrom.Value ?? 1);
-            ratioH = (int)(PART_NumRatioTo.Value ?? 1);
-
-            // default to the image's simplified ratio if no custom values set
-            if (ratioW <= 0 || ratioH <= 0)
-            {
-                var srcW = (int)Viewer.BitmapSize.Width;
-                var srcH = (int)Viewer.BitmapSize.Height;
-
-                if (srcW > 0 && srcH > 0)
-                {
-                    var results = BHelper.SimplifyFractions(srcW, srcH);
-                    ratioW = results[0];
-                    ratioH = results[1];
-                }
-                else
-                {
-                    ratioW = 1;
-                    ratioH = 1;
-                }
-            }
-        }
-        else if (CropImageConfig.AspectRatioValue.TryGetValue(ratio, out var value))
-        {
-            ratioW = value[0];
-            ratioH = value[1];
-        }
+        var (width, height) = ratio == SelectionAspectRatio.Custom
+            ? ((int)(PART_NumRatioFrom.Value ?? 1), (int)(PART_NumRatioTo.Value ?? 1))
+            : (Options.AspectRatioValues[0], Options.AspectRatioValues[1]);
+        var (ratioW, ratioH) = ResolveAspectRatio(ratio, Viewer.BitmapSize, width, height);
 
         // update the custom ratio UI
         _isUpdatingSelectionUI = true;
@@ -414,6 +374,31 @@ public partial class CropImageToolControl : PhControl, IToolControl
 
 
     /// <summary>
+    /// Falls back to the image ratio when a custom ratio is incomplete.
+    /// </summary>
+    internal static (int Width, int Height) ResolveAspectRatio(SelectionAspectRatio ratio, Size source, int width, int height)
+    {
+        if (ratio == SelectionAspectRatio.Custom && width > 0 && height > 0) return (width, height);
+        if (ratio is SelectionAspectRatio.Original or SelectionAspectRatio.Custom)
+        {
+            var srcW = (int)source.Width;
+            var srcH = (int)source.Height;
+            if (srcW <= 0 || srcH <= 0)
+            {
+                return ratio == SelectionAspectRatio.Custom ? (1, 1) : (width, height);
+            }
+
+            var values = BHelper.SimplifyFractions(srcW, srcH);
+            return (values[0], values[1]);
+        }
+
+        return CropImageConfig.AspectRatioValue.TryGetValue(ratio, out var preset)
+            ? (preset[0], preset[1])
+            : (width, height);
+    }
+
+
+    /// <summary>
     /// Shows or hides the custom ratio NumericUpDown controls.
     /// They are visible for Custom and Original ratios, but only editable for Custom.
     /// </summary>
@@ -436,12 +421,25 @@ public partial class CropImageToolControl : PhControl, IToolControl
     /// </summary>
     private void LoadDefaultSelection()
     {
-        var srcW = (int)Viewer.BitmapSize.Width;
-        var srcH = (int)Viewer.BitmapSize.Height;
+        var selection = GetDefaultSelection(Viewer.BitmapSize, Options, _lastSelectionArea);
+        if (selection is null) return;
 
-        if (srcW <= 0 || srcH <= 0) return;
+        Viewer.SourceSelection = selection.Value;
+        Viewer.Refresh(false);
+    }
 
-        var useLastSelection = Options.InitSelectionType == DefaultSelectionType.UseTheLastSelection;
+
+    /// <summary>
+    /// Calculates the initial crop in source pixels, preserving the position of a reused selection.
+    /// </summary>
+    internal static Rect? GetDefaultSelection(Size source, CropImageConfig options, Rect lastSelection)
+    {
+        var srcW = (int)source.Width;
+        var srcH = (int)source.Height;
+
+        if (srcW <= 0 || srcH <= 0) return null;
+
+        var useLastSelection = options.InitSelectionType == DefaultSelectionType.UseTheLastSelection;
 
         var x = 0;
         var y = 0;
@@ -450,21 +448,21 @@ public partial class CropImageToolControl : PhControl, IToolControl
 
         if (useLastSelection)
         {
-            x = (int)_lastSelectionArea.X;
-            y = (int)_lastSelectionArea.Y;
-            w = (int)_lastSelectionArea.Width;
-            h = (int)_lastSelectionArea.Height;
+            x = (int)lastSelection.X;
+            y = (int)lastSelection.Y;
+            w = (int)lastSelection.Width;
+            h = (int)lastSelection.Height;
         }
-        else if (Options.InitSelectionType == DefaultSelectionType.CustomArea)
+        else if (options.InitSelectionType == DefaultSelectionType.CustomArea)
         {
-            x = (int)Options.InitSelectedArea.X;
-            y = (int)Options.InitSelectedArea.Y;
-            w = (int)Options.InitSelectedArea.Width;
-            h = (int)Options.InitSelectedArea.Height;
+            x = (int)options.InitSelectedArea.X;
+            y = (int)options.InitSelectedArea.Y;
+            w = (int)options.InitSelectedArea.Width;
+            h = (int)options.InitSelectedArea.Height;
         }
         else
         {
-            var selectPercent = Options.InitSelectionType switch
+            var selectPercent = options.InitSelectionType switch
             {
                 DefaultSelectionType.SelectNone => 0f,
                 DefaultSelectionType.Select10Percent => 0.1f,
@@ -489,17 +487,17 @@ public partial class CropImageToolControl : PhControl, IToolControl
         }
 
         // update selection size according to the aspect ratio
-        if (Options.AspectRatio != SelectionAspectRatio.FreeRatio
-            && Options.AspectRatioValues[0] > 0
-            && Options.AspectRatioValues[1] > 0)
+        if (options.AspectRatio != SelectionAspectRatio.FreeRatio
+            && options.AspectRatioValues[0] > 0
+            && options.AspectRatioValues[1] > 0)
         {
-            var ratioSize = GetSizeWithAspectRatio(w, h);
+            var ratioSize = GetSizeWithAspectRatio(w, h, srcW, srcH, options.AspectRatioValues);
             w = (int)ratioSize.Width;
             h = (int)ratioSize.Height;
         }
 
         // auto-center the selection (skip for UseTheLastSelection)
-        if (Options.AutoCenterSelection && !useLastSelection)
+        if (options.AutoCenterSelection && !useLastSelection)
         {
             x = srcW / 2 - w / 2;
             y = srcH / 2 - h / 2;
@@ -511,25 +509,20 @@ public partial class CropImageToolControl : PhControl, IToolControl
         w = Math.Max(0, w);
         h = Math.Max(0, h);
 
-        Viewer.SourceSelection = new Rect(x, y, w, h);
-        Viewer.Refresh(false);
+        return new Rect(x, y, w, h);
     }
 
 
     /// <summary>
     /// Computes a size that fits within the image bounds while preserving the current aspect ratio.
     /// </summary>
-    private Size GetSizeWithAspectRatio(int width, int height)
+    private static Size GetSizeWithAspectRatio(int width, int height, int srcW, int srcH, int[] ratio)
     {
-        var ratioW = Options.AspectRatioValues[0];
-        var ratioH = Options.AspectRatioValues[1];
-        if (ratioW <= 0 || ratioH <= 0) return new Size(width, height);
+        var ratioW = ratio[0];
+        var ratioH = ratio[1];
 
         var wRatio = 1.0 * ratioW / ratioH;
         var hRatio = 1.0 * ratioH / ratioW;
-
-        var srcW = (int)Viewer.BitmapSize.Width;
-        var srcH = (int)Viewer.BitmapSize.Height;
 
         var w = (double)width;
         var h = (double)height;

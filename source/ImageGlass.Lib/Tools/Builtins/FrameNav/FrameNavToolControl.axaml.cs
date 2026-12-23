@@ -23,6 +23,7 @@ using Avalonia.Threading;
 using ImageGlass.Common;
 using ImageGlass.Common.Extensions;
 using ImageGlass.Common.Localization;
+using ImageGlass.Common.Photoing;
 using ImageGlass.Common.ServiceProviders;
 using ImageGlass.Common.Types;
 using ImageGlass.UI;
@@ -241,25 +242,29 @@ public partial class FrameNavToolControl : PhControl, IToolControl
     /// </summary>
     private void UpdateFrameInfo(PhotoFrameChangedEventArgs? e = null)
     {
-        var frameCount = e?.FrameCount ?? Viewer.Photo?.Metadata?.FrameCount ?? 0;
-        var isAnimatedFormat = e?.CanAnimate ?? Viewer.Photo?.Metadata?.CanAnimate ?? false;
+        var photo = Viewer.Photo;
+        var info = GetFrameInfo(e, photo?.Metadata, photo?.FrameIndex ?? 0);
+        HasMultiFrames = info.HasMultiFrames;
+        IsLivePhoto = info.IsLivePhoto;
+        CanPlay = info.CanPlay;
+        IsPlaying = info.IsPlaying;
+        FrameTextInfo = info.FrameTextInfo;
+    }
 
-        HasMultiFrames = frameCount > 1;
-        IsLivePhoto = e?.IsLivePhoto ?? Viewer.Photo?.Metadata?.IsLivePhoto ?? false;
-        CanPlay = IsLivePhoto || isAnimatedFormat;
-        IsPlaying = !IsLivePhoto && (e?.IsAnimating ?? false);
 
-        if (frameCount > 0)
-        {
-            var currentFrame = Math.Max(0, Viewer.Photo?.FrameIndex ?? 0) + 1;
-            var frameInfo = $"{currentFrame} / {frameCount}";
+    /// <summary>
+    /// Uses the latest frame event for playback state and the displayed photo for the frame number.
+    /// </summary>
+    internal static (bool HasMultiFrames, bool IsLivePhoto, bool CanPlay, bool IsPlaying, string FrameTextInfo)
+        GetFrameInfo(PhotoFrameChangedEventArgs? e, PhotoMetadata? metadata, int frameIndex)
+    {
+        var count = e?.FrameCount ?? metadata?.FrameCount ?? 0;
+        var animated = e?.CanAnimate ?? metadata?.CanAnimate ?? false;
+        var live = e?.IsLivePhoto ?? metadata?.IsLivePhoto ?? false;
+        var playing = !live && (e?.IsAnimating ?? false);
+        var text = count > 0 ? $"{Math.Max(0, frameIndex) + 1} / {count}" : string.Empty;
 
-            FrameTextInfo = frameInfo;
-        }
-        else
-        {
-            FrameTextInfo = string.Empty;
-        }
+        return (count > 1, live, live || animated, playing, text);
     }
 
 

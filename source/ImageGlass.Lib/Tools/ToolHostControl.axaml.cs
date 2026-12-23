@@ -152,12 +152,18 @@ public partial class ToolHostControl : PhControl
     {
         if (Tool is not Layoutable toolEl) return;
 
-        // tools center their content, so each side keeps half of the width the tool leaves unused
-        var sideRoom = (PART_ToolSlot.Bounds.Width - toolEl.DesiredSize.Width) / 2;
-        var isCrowded = sideRoom < PART_Watermark.DesiredSize.Width;
+        var isCrowded = IsWatermarkCrowded(PART_ToolSlot.Bounds.Width, toolEl.DesiredSize.Width,
+            PART_Watermark.DesiredSize.Width);
 
         PART_Watermark.Classes.Set("crowded", isCrowded);
     }
+
+
+    /// <summary>
+    /// Checks whether the watermark fits beside a centered tool.
+    /// </summary>
+    internal static bool IsWatermarkCrowded(double slotWidth, double toolWidth, double watermarkWidth)
+        => (slotWidth - toolWidth) / 2 < watermarkWidth;
 
 
     private async void PART_BtnClose_Click(object? sender, RoutedEventArgs e)

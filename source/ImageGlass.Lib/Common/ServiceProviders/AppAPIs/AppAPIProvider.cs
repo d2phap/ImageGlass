@@ -106,21 +106,28 @@ public partial class AppAPIProvider
 
     public AppAPIProvider()
     {
-        // Register built-in hosted plugins (via ToolControlAdapter)
-        Core.ToolRegistry.Register(ColorPickerToolControl.TOOL_ID,
+        RegisterBuiltInTools(Core.ToolRegistry);
+    }
+
+
+    /// <summary>
+    /// Registers the built-in tools without creating their controls.
+    /// </summary>
+    internal static void RegisterBuiltInTools(ToolRegistry registry)
+    {
+        registry.Register(ColorPickerToolControl.TOOL_ID,
             new ToolControlAdapter(ColorPickerToolControl.TOOL_ID, v => new ColorPickerToolControl { Viewer = v }));
-        Core.ToolRegistry.Register(CropImageToolControl.TOOL_ID,
+        registry.Register(CropImageToolControl.TOOL_ID,
             new ToolControlAdapter(CropImageToolControl.TOOL_ID, v => new CropImageToolControl { Viewer = v }));
-        Core.ToolRegistry.Register(FrameNavToolControl.TOOL_ID,
+        registry.Register(FrameNavToolControl.TOOL_ID,
             new ToolControlAdapter(FrameNavToolControl.TOOL_ID, v => new FrameNavToolControl { Viewer = v }));
-        Core.ToolRegistry.Register(HdrToneMapperToolControl.TOOL_ID,
+        registry.Register(HdrToneMapperToolControl.TOOL_ID,
             new ToolControlAdapter(HdrToneMapperToolControl.TOOL_ID, v => new HdrToneMapperToolControl { Viewer = v }));
-        Core.ToolRegistry.Register(ProjectorToolControl.TOOL_ID,
+        registry.Register(ProjectorToolControl.TOOL_ID,
             new ToolControlAdapter(ProjectorToolControl.TOOL_ID, v => new ProjectorToolControl { Viewer = v }));
 
-        // Register built-in non-hosted plugins
-        Core.ToolRegistry.Register(ImageResizerTool.TOOL_ID, new ImageResizerTool());
-        Core.ToolRegistry.Register(LosslessCompressionTool.TOOL_ID, new LosslessCompressionTool());
+        registry.Register(ImageResizerTool.TOOL_ID, new ImageResizerTool());
+        registry.Register(LosslessCompressionTool.TOOL_ID, new LosslessCompressionTool());
     }
 
 

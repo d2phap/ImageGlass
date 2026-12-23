@@ -156,9 +156,7 @@ public partial class HdrToneMapperToolControl : PhControl, IToolControl
 
     private void PART_BtnReset_Click(object? sender, RoutedEventArgs e)
     {
-        // reset the sliders to defaults but keep the current Mode
-        var mode = Core.HdrToneMappingConfig.Mode;
-        Core.HdrToneMappingConfig = new HdrToneMappingOptions { Mode = mode };
+        Core.HdrToneMappingConfig = ResetSliders(Core.HdrToneMappingConfig);
 
         LoadConfigToUI();
         ToolRegistry.SaveToolSettings(this);
@@ -188,6 +186,15 @@ public partial class HdrToneMapperToolControl : PhControl, IToolControl
     {
         return JsonSerializer.SerializeToElement(Core.HdrToneMappingConfig,
             HdrToneMappingOptionsJsonContext.Default.HdrToneMappingOptions);
+    }
+
+
+    /// <summary>
+    /// Resets adjustments without changing the selected tone mapping mode.
+    /// </summary>
+    internal static HdrToneMappingOptions ResetSliders(HdrToneMappingOptions options)
+    {
+        return new HdrToneMappingOptions { Mode = options.Mode };
     }
 
 
@@ -231,24 +238,31 @@ public partial class HdrToneMapperToolControl : PhControl, IToolControl
         var groupVerticalWidth = Math.Max(modeLabelWidth, Math.Max(comboWidth, resetWidth));
 
         var contentWidth = availableWidth - Padding.Left - Padding.Right;
-        var columns = _layoutSteps[^1].Columns;
-        var rowOrientation = _layoutSteps[^1].RowOrientation;
+        var (columns, rowOrientation) = GetLayout(contentWidth, columnWidth, PART_RootPanel.Spacing,
+            groupHorizontalWidth, groupVerticalWidth);
 
+        if (PART_SlidersGrid.Columns != columns) PART_SlidersGrid.Columns = columns;
+        if (PART_ModeResetRow.Orientation != rowOrientation) PART_ModeResetRow.Orientation = rowOrientation;
+    }
+
+
+    /// <summary>
+    /// Selects the widest layout that fits, falling back to a single column.
+    /// </summary>
+    internal static (int Columns, Orientation RowOrientation) GetLayout(double contentWidth, double columnWidth,
+        double spacing, double groupHorizontalWidth, double groupVerticalWidth)
+    {
         foreach (var step in _layoutSteps)
         {
             var groupWidth = step.RowOrientation == Orientation.Horizontal
                 ? groupHorizontalWidth
                 : groupVerticalWidth;
-            var stepWidth = (step.Columns * columnWidth) + PART_RootPanel.Spacing + groupWidth;
+            var stepWidth = (step.Columns * columnWidth) + spacing + groupWidth;
             if (stepWidth > contentWidth) continue;
-
-            columns = step.Columns;
-            rowOrientation = step.RowOrientation;
-            break;
+            return step;
         }
 
-        if (PART_SlidersGrid.Columns != columns) PART_SlidersGrid.Columns = columns;
-        if (PART_ModeResetRow.Orientation != rowOrientation) PART_ModeResetRow.Orientation = rowOrientation;
+        return _layoutSteps[^1];
     }
 
 

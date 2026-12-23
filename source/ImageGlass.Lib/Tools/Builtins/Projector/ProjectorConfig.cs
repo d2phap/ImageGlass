@@ -16,6 +16,9 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+using Avalonia.Media;
+using ImageGlass.Common;
+using ImageGlass.Common.Extensions;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
@@ -47,4 +50,34 @@ public sealed class ProjectorConfig
     /// Gets, sets the background color of each projector in hex, by projector number; empty follows the slideshow background color.
     /// </summary>
     public List<string> BackgroundColors { get; set; } = [];
+
+
+    /// <summary>
+    /// Stores the background by projector number, leaving gaps for closed projectors.
+    /// </summary>
+    internal void SetBackgroundColor(int number, Color? color)
+    {
+        while (BackgroundColors.Count < number)
+        {
+            BackgroundColors.Add(string.Empty);
+        }
+
+        BackgroundColors[number - 1] = color?.ToHex() ?? string.Empty;
+    }
+
+
+    /// <summary>
+    /// Missing, unreadable and transparent colors inherit the slideshow background.
+    /// </summary>
+    internal Color? GetBackgroundColor(int number, Color accent)
+    {
+        var index = number - 1;
+        if (index < 0 || index >= BackgroundColors.Count) return null;
+
+        var hex = BackgroundColors[index];
+        if (string.IsNullOrWhiteSpace(hex)) return null;
+
+        var color = BHelper.ColorFromHex(hex, accent);
+        return color.A == 0 ? null : color;
+    }
 }

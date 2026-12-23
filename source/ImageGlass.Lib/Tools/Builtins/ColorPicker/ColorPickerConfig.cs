@@ -16,6 +16,8 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+using Avalonia.Media;
+using ImageGlass.Common.Extensions;
 using ImageGlass.Common.Types;
 using System.Text.Json.Serialization;
 
@@ -115,4 +117,18 @@ public class ColorPickerConfig() : PhReactive
         }
     } = false;
 
+
+    /// <summary>
+    /// Formats a color with the alpha preference for its color model.
+    /// </summary>
+    internal string FormatColor(Color color, ColorFormat format) => format switch
+    {
+        ColorFormat.RGB => color.ToRgbaString(!ShowRgbWithAlpha),
+        ColorFormat.HEX => color.ToHex(!ShowHexWithAlpha),
+        ColorFormat.HSL => color.ToHslString(!ShowHslWithAlpha),
+        ColorFormat.HSV => color.ToHsvString(!ShowHsvWithAlpha),
+        ColorFormat.CMYK => color.ToCmykString(!ShowCmykWithAlpha),
+        ColorFormat.CIELAB => color.ToCIELABString(!ShowCIELabWithAlpha),
+        _ => string.Empty,
+    };
 }

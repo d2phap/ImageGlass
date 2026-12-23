@@ -206,6 +206,16 @@ public sealed class ProjectorPointerControl : PhControl
     }
 
 
+    /// <summary>
+    /// Advances the fade from its current opacity without overshooting the target.
+    /// </summary>
+    internal static double GetNextOpacity(double opacity, double target, double elapsedMs)
+    {
+        var step = elapsedMs / FADE_MS;
+        return target > opacity ? Math.Min(target, opacity + step) : Math.Max(target, opacity - step);
+    }
+
+
     private void OnAnimationFrame(TimeSpan time)
     {
         var elapsedMs = _lastFrameTime == TimeSpan.Zero ? 0 : (time - _lastFrameTime).TotalMilliseconds;
@@ -215,10 +225,7 @@ public sealed class ProjectorPointerControl : PhControl
 
         // 1. fade toward shown or hidden
         var targetOpacity = _isShown ? 1d : 0d;
-        var fadeStep = elapsedMs / FADE_MS;
-        _opacity = targetOpacity > _opacity
-            ? Math.Min(targetOpacity, _opacity + fadeStep)
-            : Math.Max(targetOpacity, _opacity - fadeStep);
+        _opacity = GetNextOpacity(_opacity, targetOpacity, elapsedMs);
 
 
         // 2. new clicks start on this frame, and finished ones go

@@ -192,7 +192,19 @@ public partial class LosslessCompressionWindow : ModalWindow
     /// Compresses the file on a background thread, retrying while the file is still
     /// locked by another reader.
     /// </summary>
-    private static async Task<bool> CompressAsync(string filePath, CancellationToken token)
+    private static Task<bool> CompressAsync(string filePath, CancellationToken token)
+    {
+        // Compression can occupy a dedicated thread for several seconds.
+        return CompressWithRetryAsync(() => Task.Factory.StartNew(() => MagickCodec.LosslessCompress(filePath),
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default), Task.Delay, token);
+    }
+
+
+    /// <summary>
+    /// Backs off on I/O failures and lets the final error reach the dialog.
+    /// </summary>
+    internal static async Task<bool> CompressWithRetryAsync(Func<Task<bool>> compress, Func<int, Task> delay,
+        CancellationToken token)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -200,15 +212,11 @@ public partial class LosslessCompressionWindow : ModalWindow
 
             try
             {
-                // run on a dedicated thread: compression is CPU-bound and can take seconds
-                return await Task.Factory.StartNew(() => MagickCodec.LosslessCompress(filePath),
-                    CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
-                    .ConfigureAwait(false);
+                return await compress().ConfigureAwait(false);
             }
             catch (IOException) when (attempt < MAX_ATTEMPTS)
             {
-                // the file is in use, back off and retry
-                await Task.Delay(RETRY_DELAY_MS * attempt).ConfigureAwait(false);
+                await delay(RETRY_DELAY_MS * attempt).ConfigureAwait(false);
             }
         }
     }

@@ -173,7 +173,7 @@ public sealed class ProjectorManager : PhDisposable
         // 2. open it, in the background color the projector of that number had
         var window = new ProjectorWindow(number, GetMainViewer())
         {
-            BackgroundColor = GetSavedBackgroundColor(number),
+            BackgroundColor = Config.GetBackgroundColor(number, Core.AccentColor),
         };
         window.Viewer.EnableMirrorSync = IsViewSynced;
         window.Closed += Window_Closed;
@@ -298,17 +298,7 @@ public sealed class ProjectorManager : PhDisposable
     /// </summary>
     public ProjectorLayout? GetActiveLayout(Screen screen)
     {
-        var tiledWindows = GetWindowsOnScreen(screen)
-            .Where(w => w.Tile is not null)
-            .ToArray();
-
-        var layout = tiledWindows.FirstOrDefault()?.Tile?.Layout;
-        if (layout is null) return null;
-
-        var isSameGrid = tiledWindows.All(w => w.Tile?.Layout == layout);
-        if (!isSameGrid) return null;
-
-        return layout;
+        return GetSharedLayout(GetWindowsOnScreen(screen).Select(w => w.Tile));
     }
 
 
@@ -333,14 +323,7 @@ public sealed class ProjectorManager : PhDisposable
 
         window.BackgroundColor = color;
 
-        // kept by projector number, so a projector opened later with that number has it again
-        var colors = Config.BackgroundColors;
-        var index = window.Number - 1;
-        while (colors.Count <= index)
-        {
-            colors.Add(string.Empty);
-        }
-        colors[index] = color?.ToHex() ?? string.Empty;
+        Config.SetBackgroundColor(window.Number, color);
 
         SaveConfig();
         OnChanged();
@@ -562,13 +545,9 @@ public sealed class ProjectorManager : PhDisposable
 
         // 2. a projector off sync shows the photo neither turned nor flipped, so the point is elsewhere on it
         var transform = Core.ImageTransform;
-        var hasFlips = transform.Flips != FlipOptions.None;
-        var hasRotation = transform.Rotation % 360 != 0;
-        var isTurned = hasFlips || hasRotation;
-
         foreach (var window in _windows)
         {
-            var canPoint = CanPointOn(window, isTurned);
+            var canPoint = CanPointOn(window.Viewer.EnableMirrorSync, transform.Flips, transform.Rotation);
             if (canPoint) window.ShowPointer(relativePoint);
             else window.HidePointer();
         }
@@ -588,13 +567,11 @@ public sealed class ProjectorManager : PhDisposable
 
 
     /// <summary>
-    /// Checks whether <paramref name="window"/> can show the pointer: in the same view of the photo as the main viewer.
+    /// Unsynced projectors can show the pointer only when the main image has its original orientation.
     /// </summary>
-    private static bool CanPointOn(ProjectorWindow window, bool isTurned)
+    internal static bool CanPointOn(bool mirrorSync, FlipOptions flips, float rotation)
     {
-        if (window.Viewer.EnableMirrorSync) return true;
-
-        return !isTurned;
+        return mirrorSync || (flips == FlipOptions.None && rotation % 360 == 0);
     }
 
 
@@ -713,39 +690,38 @@ public sealed class ProjectorManager : PhDisposable
         var screen = window.GetScreen();
         if (screen is null) return;
 
-        var tileSet = GetTileSet(screen, window);
-        var tiledLayouts = tileSet
-            .Select(w => w.Tile?.Layout)
-            .OfType<ProjectorLayout>()
-            .Distinct()
-            .ToArray();
-
-        var sharedLayout = tiledLayouts.Length == 1 ? tiledLayouts[0] : null;
-        var hasRoom = sharedLayout?.UsedCells.Count >= tileSet.Count;
-        var aspectRatio = ProjectorLayout.GetAspectRatio(screen.WorkingArea);
-        var layout = hasRoom ? sharedLayout! : ProjectorLayout.GetDefault(tileSet.Count, aspectRatio);
-
+        var tiles = GetTileSet(screen, window).Select(w => w.Tile).ToArray();
+        var layout = GetTilingLayout(tiles, ProjectorLayout.GetAspectRatio(screen.WorkingArea));
         await ArrangeAsync(screen, layout, window);
     }
 
 
     /// <summary>
-    /// Gets the background color saved for the projector of <paramref name="number"/>; <c>null</c> when it follows the slideshow background color.
+    /// Keeps a shared layout only if every projector in the set has a place in it.
     /// </summary>
-    private Color? GetSavedBackgroundColor(int number)
+    internal static ProjectorLayout GetTilingLayout(IReadOnlyList<ProjectorTile?> tiles, double aspectRatio)
     {
-        var index = number - 1;
-        var colors = Config.BackgroundColors;
-        if (index < 0 || index >= colors.Count) return null;
+        var layout = GetSharedLayout(tiles);
+        return layout?.UsedCells.Count >= tiles.Count
+            ? layout
+            : ProjectorLayout.GetDefault(tiles.Count, aspectRatio);
+    }
 
-        var hex = colors[index];
-        if (string.IsNullOrWhiteSpace(hex)) return null;
 
-        // an unreadable value parses as transparent, which no projector could show anyway
-        var color = BHelper.ColorFromHex(hex, Core.AccentColor);
-        if (color.A == 0) return null;
+    /// <summary>
+    /// Untiled windows have no say in which layout is active.
+    /// </summary>
+    internal static ProjectorLayout? GetSharedLayout(IEnumerable<ProjectorTile?> tiles)
+    {
+        ProjectorLayout? layout = null;
+        foreach (var tile in tiles)
+        {
+            if (tile is null) continue;
+            if (layout is not null && layout != tile.Value.Layout) return null;
+            layout = tile.Value.Layout;
+        }
 
-        return color;
+        return layout;
     }
 
 

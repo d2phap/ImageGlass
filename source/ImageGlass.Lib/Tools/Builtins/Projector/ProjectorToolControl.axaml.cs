@@ -681,6 +681,16 @@ public partial class ProjectorToolControl : PhControl, IToolControl
 
 
     /// <summary>
+    /// Grows the map with the projector list up to its height limit.
+    /// </summary>
+    internal static double GetMapHeight(int projectorCount)
+    {
+        var steps = Math.Clamp(projectorCount - 1, 0, MAX_MAP_HEIGHT_STEPS);
+        return MAP_HEIGHT + steps * MAP_HEIGHT_STEP;
+    }
+
+
+    /// <summary>
     /// Lays the content across while it fits in <paramref name="availableWidth"/>, else down: the map, the divider, the list.
     /// </summary>
     private void UpdateOrientation(double availableWidth)
@@ -689,8 +699,7 @@ public partial class ProjectorToolControl : PhControl, IToolControl
 
         // 1. the width across: the map at its size for the projectors, the divider, and the list
         var projectorCount = _manager?.Windows.Count ?? 0;
-        var heightSteps = Math.Clamp(projectorCount - 1, 0, MAX_MAP_HEIGHT_STEPS);
-        var mapHeightAcross = MAP_HEIGHT + heightSteps * MAP_HEIGHT_STEP;
+        var mapHeightAcross = GetMapHeight(projectorCount);
         PART_ListPanel.Measure(Size.Infinity);
 
         var widthAcross = PART_ScreenMap.GetWidthForHeight(mapHeightAcross)

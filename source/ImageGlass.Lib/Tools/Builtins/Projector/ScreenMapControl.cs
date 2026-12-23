@@ -506,7 +506,7 @@ public sealed class ScreenMapControl : PhControl
     /// <summary>
     /// Gets where the cell of a tiled projector lies in the slot of its screen; <c>null</c> when it is not tiled.
     /// </summary>
-    private static Rect? GetCellRect(ProjectorTile? tile, Rect slotRect)
+    internal static Rect? GetCellRect(ProjectorTile? tile, Rect slotRect)
     {
         if (tile is not { } cellTile) return null;
 
@@ -544,9 +544,14 @@ public sealed class ScreenMapControl : PhControl
     /// <summary>
     /// Gets how wide the map is at <paramref name="height"/>: the shape of the whole desktop, within limits that grow with the height.
     /// </summary>
-    public double GetWidthForHeight(double height)
+    public double GetWidthForHeight(double height) => GetWidthForHeight(height, GetDesktopBounds());
+
+
+    /// <summary>
+    /// Scales the desktop to the map height while reserving room for screen edges.
+    /// </summary>
+    internal static double GetWidthForHeight(double height, PixelRect desktop)
     {
-        var desktop = GetDesktopBounds();
         var aspectRatio = desktop.Height > 0 ? (double)desktop.Width / desktop.Height : 16d / 9;
         var maxWidth = MAX_MAP_WIDTH * Math.Max(1, height / DEFAULT_MAP_HEIGHT);
 

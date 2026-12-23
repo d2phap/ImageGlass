@@ -19,6 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 using ImageGlass.Common;
 using ImageGlass.Common.Types;
 using ImageGlass.UI.Viewer;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -109,9 +110,15 @@ public sealed class ToolRegistry : PhDisposable
     /// <summary>
     /// Loads settings for a tool from the app config.
     /// </summary>
-    public static void LoadToolSettings(ITool tool)
+    public static void LoadToolSettings(ITool tool) => LoadToolSettings(tool, Core.Config);
+
+
+    /// <summary>
+    /// Passes the tool its saved settings or null on first use.
+    /// </summary>
+    internal static void LoadToolSettings(ITool tool, Config config)
     {
-        JsonElement? jsonEl = Core.Config.ToolSettings.TryGetValue(tool.ToolId, out var el)
+        JsonElement? jsonEl = config.ToolSettings.TryGetValue(tool.ToolId, out var el)
             ? el
             : null;
 
@@ -134,8 +141,15 @@ public sealed class ToolRegistry : PhDisposable
     /// Writes the settings of a tool to the app config; <c>null</c> removes them.
     /// </summary>
     public static void SetToolSettings(string toolId, JsonElement? jsonEl)
+        => SetToolSettings(toolId, jsonEl, Core.Config);
+
+
+    /// <summary>
+    /// Updates one tool's entry without replacing the settings of other tools.
+    /// </summary>
+    internal static void SetToolSettings(string toolId, JsonElement? jsonEl, Config config)
     {
-        var toolSettings = Core.Config.ToolSettings;
+        var toolSettings = config.ToolSettings;
 
         if (jsonEl is null)
         {
@@ -147,14 +161,21 @@ public sealed class ToolRegistry : PhDisposable
         }
 
         // the getter hands out a new dictionary while the config holds none, so store this one
-        Core.Config.ToolSettings = toolSettings;
+        config.ToolSettings = toolSettings;
     }
 
 
     /// <summary>
     /// Executes a non-hosted tool and saves its settings on completion.
     /// </summary>
-    public static async Task ExecuteNonHostedToolAsync(ITool tool, ToolExecutionContext context)
+    public static Task ExecuteNonHostedToolAsync(ITool tool, ToolExecutionContext context)
+        => ExecuteNonHostedToolAsync(tool, context, SaveToolSettings);
+
+
+    /// <summary>
+    /// Persists the final settings even when execution fails.
+    /// </summary>
+    internal static async Task ExecuteNonHostedToolAsync(ITool tool, ToolExecutionContext context, Action<ITool> saveSettings)
     {
         try
         {
@@ -162,7 +183,7 @@ public sealed class ToolRegistry : PhDisposable
         }
         finally
         {
-            SaveToolSettings(tool);
+            saveSettings(tool);
         }
     }
 

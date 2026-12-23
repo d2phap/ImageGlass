@@ -379,18 +379,8 @@ public partial class ImageResizerWindow : ModalWindow
             var w = (double)(_numWidth.Value ?? 1);
             var h = (double)(_numHeight.Value ?? 1);
 
-            if (usePixels)
-            {
-                // percentage -> pixels
-                _numWidth.Value = (decimal)Math.Max(1, Math.Round(w / 100.0 * _srcSize.Width));
-                _numHeight.Value = (decimal)Math.Max(1, Math.Round(h / 100.0 * _srcSize.Height));
-            }
-            else
-            {
-                // pixels -> percentage
-                _numWidth.Value = (decimal)Math.Max(1, Math.Round(w / _srcSize.Width * 100.0, 2));
-                _numHeight.Value = (decimal)Math.Max(1, Math.Round(h / _srcSize.Height * 100.0, 2));
-            }
+            _numWidth.Value = ConvertUnit(w, _srcSize.Width, usePixels);
+            _numHeight.Value = ConvertUnit(h, _srcSize.Height, usePixels);
         }
         finally
         {
@@ -413,9 +403,7 @@ public partial class ImageResizerWindow : ModalWindow
             {
                 var w = (double)(_numWidth.Value ?? 1);
 
-                // percentages are relative to each axis, so keeping the ratio means equal values
-                var ratio = _radPixels.IsChecked == true ? _srcSize.Height / _srcSize.Width : 1.0;
-                _numHeight.Value = (decimal)Math.Max(1, Math.Round(w * ratio, 2));
+                _numHeight.Value = GetLinkedDimension(w, _srcSize.Width, _srcSize.Height, _radPixels.IsChecked == true);
             }
             finally
             {
@@ -439,9 +427,7 @@ public partial class ImageResizerWindow : ModalWindow
             {
                 var h = (double)(_numHeight.Value ?? 1);
 
-                // percentages are relative to each axis, so keeping the ratio means equal values
-                var ratio = _radPixels.IsChecked == true ? _srcSize.Width / _srcSize.Height : 1.0;
-                _numWidth.Value = (decimal)Math.Max(1, Math.Round(h * ratio, 2));
+                _numWidth.Value = GetLinkedDimension(h, _srcSize.Height, _srcSize.Width, _radPixels.IsChecked == true);
             }
             finally
             {
@@ -458,22 +444,14 @@ public partial class ImageResizerWindow : ModalWindow
         var w = (double)(_numWidth.Value ?? 1);
         var h = (double)(_numHeight.Value ?? 1);
 
-        if (_radPixels.IsChecked == true)
+        if (_radPixels.IsChecked == true || (_srcSize.Width > 0 && _srcSize.Height > 0))
         {
-            _outputSize = new(w, h);
-        }
-        else if (_srcSize.Width > 0 && _srcSize.Height > 0)
-        {
-            var pxW = (int)Math.Round(w / 100.0 * _srcSize.Width);
-            var pxH = (int)Math.Round(h / 100.0 * _srcSize.Height);
-            _outputSize = new(pxW, pxH);
+            _outputSize = GetOutputSize(_srcSize, new Size(w, h), _radPixels.IsChecked == true);
         }
 
         _lblNewSizeValue.Text = $"{_outputSize.Width:N0}×{_outputSize.Height:N0} px";
 
-        // each output side is capped at MAX_SIZE
-        var isWidthValid = _outputSize.Width <= MAX_SIZE;
-        var isHeightValid = _outputSize.Height <= MAX_SIZE;
+        var (isWidthValid, isHeightValid) = ValidateSize(_outputSize);
         var isValid = isWidthValid && isHeightValid;
 
         SetErrorForeground(_numWidth, !isWidthValid);
@@ -482,6 +460,47 @@ public partial class ImageResizerWindow : ModalWindow
         _lblSizeError.Text = Core.Lang[LangId.Tool_Resizer_Errors_SizeTooLarge, $"{MAX_SIZE:N0}"];
         _lblSizeError.IsVisible = !isValid;
         _btn1.IsEnabled = isValid;
+    }
+
+
+    /// <summary>
+    /// Converts an input to whole pixels or a percentage with two decimal places.
+    /// </summary>
+    internal static decimal ConvertUnit(double value, double source, bool toPixels)
+    {
+        var converted = toPixels ? Math.Round(value / 100 * source) : Math.Round(value / source * 100, 2);
+        return (decimal)Math.Max(1, converted);
+    }
+
+
+    /// <summary>
+    /// Locked percentages match because each axis is relative to its own source dimension.
+    /// </summary>
+    internal static decimal GetLinkedDimension(double value, double source, double otherSource, bool usePixels)
+    {
+        var ratio = usePixels ? otherSource / source : 1.0;
+        return (decimal)Math.Max(1, Math.Round(value * ratio, 2));
+    }
+
+
+    /// <summary>
+    /// Calculates the requested pixel dimensions before applying size limits.
+    /// </summary>
+    internal static Size GetOutputSize(Size source, Size input, bool usePixels)
+    {
+        if (usePixels) return input;
+
+        return new Size((int)Math.Round(input.Width / 100 * source.Width),
+            (int)Math.Round(input.Height / 100 * source.Height));
+    }
+
+
+    /// <summary>
+    /// Checks each axis separately so the dialog can flag the offending dimensions.
+    /// </summary>
+    internal static (bool WidthValid, bool HeightValid) ValidateSize(Size size)
+    {
+        return (size.Width <= MAX_SIZE, size.Height <= MAX_SIZE);
     }
 
 

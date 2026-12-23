@@ -244,7 +244,7 @@ public sealed class LayoutThumbnailControl : PhControl
     /// <summary>
     /// Checks whether text of <paramref name="textSize"/> fits in <paramref name="rect"/>.
     /// </summary>
-    private static bool IsFitting(Size textSize, Rect rect)
+    internal static bool IsFitting(Size textSize, Rect rect)
     {
         var isNarrowEnough = textSize.Width + 2 <= rect.Width;
         if (!isNarrowEnough) return false;
