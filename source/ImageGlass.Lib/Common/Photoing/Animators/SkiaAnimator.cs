@@ -91,7 +91,7 @@ public class SkiaAnimator : AnimatorImpl
     /// <summary>
     /// Picks the poll interval; a fixed 16 ms beats at 16 to 31 ms and caps playback near 48 FPS.
     /// </summary>
-    private static int GetPollIntervalMs(SKCodecFrameInfo[] frames)
+    internal static int GetPollIntervalMs(SKCodecFrameInfo[] frames)
     {
         var shortestDelayMs = int.MaxValue;
         foreach (var frame in frames)
@@ -136,14 +136,30 @@ public class SkiaAnimator : AnimatorImpl
     /// <summary>
     /// <inheritdoc/> A skipped frame is still composed, so the budget bounds the skip.
     /// </summary>
-    protected override int MaxFramesPerTick
-    {
-        get
-        {
-            if (_chainedDecodeUs <= 0) return MAX_FRAMES_PER_TICK;
+    protected override int MaxFramesPerTick => GetFrameBudget(_chainedDecodeUs);
 
-            return Math.Clamp(CATCH_UP_BUDGET_US / _chainedDecodeUs, 1, MAX_FRAMES_PER_TICK);
-        }
+
+    /// <summary>
+    /// Limits catch-up to the number of chained decodes that fit in the time budget.
+    /// </summary>
+    internal static int GetFrameBudget(int chainedDecodeUs)
+    {
+        if (chainedDecodeUs <= 0) return MAX_FRAMES_PER_TICK;
+
+        return Math.Clamp(CATCH_UP_BUDGET_US / chainedDecodeUs, 1, MAX_FRAMES_PER_TICK);
+    }
+
+
+    /// <summary>
+    /// Keeps high-bit-depth sources at native precision and uses BGRA for ordinary display frames.
+    /// </summary>
+    internal static SKImageInfo GetCompositeInfo(SKImageInfo source)
+    {
+        var colorType = SkiaCodec.IsHighBitDepthColorType(source.ColorType)
+            ? source.ColorType
+            : SKColorType.Bgra8888;
+
+        return new SKImageInfo(source.Width, source.Height, colorType, SKAlphaType.Premul);
     }
 
 
@@ -193,14 +209,7 @@ public class SkiaAnimator : AnimatorImpl
             // 2. Initialize Composite Bitmap if needed (Lazy init)
             if (_compositeBitmap is null)
             {
-                var info = _codec.Info;
-                // For high-bit-depth sources (HDR AVIF, animated WebP with wide gamut),
-                // preserve the native color type. Otherwise use Bgra8888 for best
-                // compatibility with Avalonia/Windows. Premul is faster for composition.
-                var compositeType = SkiaCodec.IsHighBitDepthColorType(info.ColorType)
-                    ? info.ColorType
-                    : SKColorType.Bgra8888;
-                _compositeBitmap = new SKBitmap(info.Width, info.Height, compositeType, SKAlphaType.Premul);
+                _compositeBitmap = new SKBitmap(GetCompositeInfo(_codec.Info));
                 _lastRenderedFrameIndex = -1;
             }
 

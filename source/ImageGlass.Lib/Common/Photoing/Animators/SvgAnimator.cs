@@ -128,10 +128,19 @@ public sealed class SvgAnimator : AnimatorImpl
     {
         if (_isPaused || IsDisposed) return;
 
-        var now = _stopwatch.Elapsed;
+        var now = Elapsed;
         var delta = now - _lastFrameTime;
         _lastFrameTime = now;
 
+        AdvanceAnimation(delta);
+    }
+
+
+    /// <summary>
+    /// Publishes the picture produced by a single step of the SVG timeline.
+    /// </summary>
+    internal void AdvanceAnimation(TimeSpan delta)
+    {
         bool changed;
 
         // Hold the viewer lock around AdvanceAnimation() so the render thread

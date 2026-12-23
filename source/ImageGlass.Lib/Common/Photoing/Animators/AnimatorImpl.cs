@@ -65,6 +65,11 @@ public abstract class AnimatorImpl : PhDisposable
     protected virtual int MaxFramesPerTick => MAX_FRAMES_PER_TICK;
 
 
+    internal virtual TimeSpan Elapsed => _stopwatch.Elapsed;
+
+    internal Action<Action> PostFrameChange { get; init; } = static notify => Dispatcher.UIThread.Post(notify);
+
+
     /// <summary>
     /// Occurs when the image frame is changed.
     /// </summary>
@@ -187,7 +192,7 @@ public abstract class AnimatorImpl : PhDisposable
             _needsInitialFrame = true;
         }
 
-        _lastFrameTime += _stopwatch.Elapsed - _pauseStartTime;
+        _lastFrameTime += Elapsed - _pauseStartTime;
 
         _isPaused = false;
         StartTimer();
@@ -196,7 +201,7 @@ public abstract class AnimatorImpl : PhDisposable
         if (_needsInitialFrame)
         {
             _needsInitialFrame = false;
-            _lastFrameTime = _stopwatch.Elapsed;
+            _lastFrameTime = Elapsed;
 
             RaiseFrameChanged();
         }
@@ -212,7 +217,7 @@ public abstract class AnimatorImpl : PhDisposable
 
         StopTimer();
         _isPaused = true;
-        _pauseStartTime = _stopwatch.Elapsed;
+        _pauseStartTime = Elapsed;
     }
 
 
@@ -294,7 +299,7 @@ public abstract class AnimatorImpl : PhDisposable
     /// </summary>
     protected void ResetFrameTime()
     {
-        _lastFrameTime = _stopwatch.Elapsed;
+        _lastFrameTime = Elapsed;
         if (_isPaused) _pauseStartTime = _lastFrameTime;
     }
 
@@ -310,7 +315,7 @@ public abstract class AnimatorImpl : PhDisposable
     {
         if (_isPaused || _frameCount == 0) return;
 
-        var now = _stopwatch.Elapsed;
+        var now = Elapsed;
         var maxFrames = Math.Max(1, MaxFramesPerTick);
         var advanced = 0;
         var hasFinishedLastLoop = false;
@@ -408,7 +413,7 @@ public abstract class AnimatorImpl : PhDisposable
     /// </summary>
     protected virtual void OnFrameChanged(AnimatorFrameChangedEventArgs e)
     {
-        Dispatcher.UIThread.Post(() =>
+        PostFrameChange(() =>
         {
             FrameChanged?.Invoke(this, e);
         });
