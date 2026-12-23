@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using Avalonia.Collections;
+using ImageGlass.Common.ServiceProviders;
 using ImageGlass.Common.Types;
 using System;
 using System.Collections.Concurrent;
@@ -30,7 +31,13 @@ namespace ImageGlass.Common.Photoing;
 /// </summary>
 public partial class PhotoManager : PhDisposable
 {
-    // photo list
+    internal virtual Config Settings => Core.Config;
+    internal virtual IFileSearchProvider SearchProvider => Core.FileSearchProvider;
+    internal virtual HashSet<string> SupportedExtensions => Core.GetSupportedFileExtensions();
+    internal virtual object? ForegroundShell => Core.ShellProvider?.ForegroundShell;
+    internal virtual bool IsQuickBrowsing => Core.API.IsQuickBrowsing;
+
+
     protected AvaloniaList<Photo> _items = [];
     protected readonly ConcurrentDictionary<string, int> _dict = new(StringComparer.OrdinalIgnoreCase);
     protected readonly Lock _lock = new();

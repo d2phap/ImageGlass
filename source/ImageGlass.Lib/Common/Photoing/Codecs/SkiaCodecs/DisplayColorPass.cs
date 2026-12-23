@@ -39,14 +39,21 @@ public sealed record DisplayColorPass(bool IsHdr, HdrTransferFunction TransferFn
     /// </summary>
     public static DisplayColorPass For(PhotoMetadata? meta, bool enableHdr)
     {
-        var canApplyProfile = CanApplyDestProfile(meta);
-        var destProfile = canApplyProfile ? Core.DestColorProfile : null;
+        var destProfile = CanApplyDestProfile(meta) ? Core.DestColorProfile : null;
+        return For(meta, enableHdr, destProfile, Core.IsProEnabled ? Core.HdrToneMappingConfig : null);
+    }
 
+
+    /// <summary>
+    /// Captures a frame's display settings so later edits cannot change the cached pass.
+    /// </summary>
+    internal static DisplayColorPass For(PhotoMetadata? meta, bool enableHdr, SKColorSpace? destProfile,
+        HdrToneMappingOptions? customOptions)
+    {
         var isHdr = enableHdr && meta?.IsHdr == true;
         if (!isHdr) return new DisplayColorPass(false, HdrTransferFunction.None, 0, null, destProfile);
 
-        // tuning the options is Pro-only; copied, so a later edit cannot change what this pass means
-        var options = Core.IsProEnabled ? Core.HdrToneMappingConfig with { } : new HdrToneMappingOptions();
+        var options = customOptions is null ? new HdrToneMappingOptions() : customOptions with { };
 
         return new DisplayColorPass(true, meta!.HdrTransferFn, meta.ContentPeakNits, options, destProfile);
     }
@@ -56,12 +63,14 @@ public sealed record DisplayColorPass(bool IsHdr, HdrTransferFunction TransferFn
     /// Whether the monitor profile applies to a photo with <paramref name="meta"/>.
     /// </summary>
     public static bool CanApplyDestProfile(PhotoMetadata? meta)
-    {
-        if (!Core.IsDestColorProfileSupported) return false;
-        if (Core.Config.EnableAlwaysApplyColorProfile) return true;
+        => CanApplyDestProfile(meta, Core.IsDestColorProfileSupported, Core.Config.EnableAlwaysApplyColorProfile);
 
-        return meta?.SkiaColorSpace is not null;
-    }
+
+    /// <summary>
+    /// Untagged photos require explicit opt-in even when the destination profile is supported.
+    /// </summary>
+    internal static bool CanApplyDestProfile(PhotoMetadata? meta, bool supported, bool alwaysApply)
+        => supported && (alwaysApply || meta?.SkiaColorSpace is not null);
 
 
     /// <summary>

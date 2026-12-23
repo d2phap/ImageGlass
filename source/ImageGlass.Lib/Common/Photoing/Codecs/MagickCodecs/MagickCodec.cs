@@ -964,7 +964,7 @@ public static partial class MagickCodec
     /// <summary>
     /// Keeps an HDR image out of an encoder path that would discard its color encoding.
     /// </summary>
-    private static uint ResolveHdrSafeQuality__(PhotoMetadata meta, string destExt, uint quality)
+    internal static uint ResolveHdrSafeQuality__(PhotoMetadata meta, string destExt, uint quality)
     {
         if (!meta.IsHdr || quality >= 100) return quality;
 

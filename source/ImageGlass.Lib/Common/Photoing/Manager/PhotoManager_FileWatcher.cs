@@ -62,7 +62,18 @@ public class FileWatcherChangedEventArgs(
 
 public partial class PhotoManager
 {
-    // File system watcher
+    /// <summary>
+    /// Coalesces bursts of filesystem notifications.
+    /// </summary>
+    internal virtual void ScheduleBatch(Action action) => BHelper.Debounce(300, action);
+
+
+    /// <summary>
+    /// An external edit invalidates all cached thumbnail sizes for the path.
+    /// </summary>
+    internal virtual void InvalidateThumbnail(string path) => ThumbnailDiskCache.Invalidate(path);
+
+
     private FileSystemWatcherEx _fileWatcher = new();
 
     // Pending delete queue processed by a background thread
@@ -103,7 +114,7 @@ public partial class PhotoManager
         if (string.IsNullOrWhiteSpace(dirPath)) return;
 
         _fileWatcher.FolderPath = dirPath;
-        _fileWatcher.IncludeSubdirectories = Core.Config.EnableSubfoldersLoading;
+        _fileWatcher.IncludeSubdirectories = Settings.EnableSubfoldersLoading;
 
         _fileWatcher.OnCreated += FileWatcher_OnCreated;
         _fileWatcher.OnDeleted += FileWatcher_OnDeleted;
@@ -179,7 +190,7 @@ public partial class PhotoManager
     /// <summary>
     /// Checks if the file extension is in the supported file formats.
     /// </summary>
-    private static bool IsSupportedFile(string? filePath)
+    private bool IsSupportedFile(string? filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath)) return false;
 
@@ -189,7 +200,7 @@ public partial class PhotoManager
         // a save in progress writes a sibling temp file that keeps the real extension
         if (SaveStaging.IsStagingFile(filePath)) return false;
 
-        return Core.GetSupportedFileExtensions().Contains(ext);
+        return SupportedExtensions.Contains(ext);
     }
 
 
@@ -200,25 +211,25 @@ public partial class PhotoManager
     private bool IsExcludedFile(string? filePath)
     {
         return BHelper.IsPathSkippedUnderRoot(filePath, FileWatcherFolderPath,
-            Core.Config.EnableHiddenImagesLoading);
+            Settings.EnableHiddenImagesLoading);
     }
 
 
 
     #region File watcher event handlers
 
-    private void FileWatcher_OnCreated(object? sender, FileChangedEvent e)
+    internal void FileWatcher_OnCreated(object? sender, FileChangedEvent e)
     {
         if (!IsSupportedFile(e.FullPath)) return;
         if (IsExcludedFile(e.FullPath)) return;
         if (IndexOf(e.FullPath) >= 0) return;
 
         _pendingAdds.Enqueue(e.FullPath);
-        BHelper.Debounce(300, _processAddedFilesAction);
+        ScheduleBatch(_processAddedFilesAction);
     }
 
 
-    private void FileWatcher_OnDeleted(object? sender, FileChangedEvent e)
+    internal void FileWatcher_OnDeleted(object? sender, FileChangedEvent e)
     {
         if (!IsSupportedFile(e.FullPath)) return;
 
@@ -226,7 +237,7 @@ public partial class PhotoManager
     }
 
 
-    private void FileWatcher_OnChanged(object? sender, FileChangedEvent e)
+    internal void FileWatcher_OnChanged(object? sender, FileChangedEvent e)
     {
         if (!IsSupportedFile(e.FullPath)) return;
 
@@ -236,16 +247,16 @@ public partial class PhotoManager
             if (IsExcludedFile(e.FullPath)) return;
 
             _pendingAdds.Enqueue(e.FullPath);
-            BHelper.Debounce(300, _processAddedFilesAction);
+            ScheduleBatch(_processAddedFilesAction);
             return;
         }
 
         _pendingChanges.Enqueue(e.FullPath);
-        BHelper.Debounce(300, _processChangedFilesAction);
+        ScheduleBatch(_processChangedFilesAction);
     }
 
 
-    private void FileWatcher_OnRenamed(object? sender, FileChangedEvent e)
+    internal void FileWatcher_OnRenamed(object? sender, FileChangedEvent e)
     {
         var newFilePath = e.FullPath ?? "";
         var oldFilePath = e.OldFullPath ?? "";
@@ -280,7 +291,7 @@ public partial class PhotoManager
             if (newExcluded) return;
 
             _pendingAdds.Enqueue(newFilePath);
-            BHelper.Debounce(300, _processAddedFilesAction);
+            ScheduleBatch(_processAddedFilesAction);
             return;
         }
 
@@ -305,7 +316,7 @@ public partial class PhotoManager
         {
             // file not in our list yet -> add it
             _pendingAdds.Enqueue(newFilePath);
-            BHelper.Debounce(300, _processAddedFilesAction);
+            ScheduleBatch(_processAddedFilesAction);
         }
     }
 
@@ -322,7 +333,7 @@ public partial class PhotoManager
     private void ProcessPendingAdds()
     {
         // A debounced callback can outlive the search provider during shutdown.
-        var searchProvider = Core.FileSearchProvider;
+        var searchProvider = SearchProvider;
         if (searchProvider is null || IsDisposed) return;
 
         // drain queue into a HashSet for O(1) dedup
@@ -342,14 +353,14 @@ public partial class PhotoManager
         // determine sorted insertion index for each file
         var options = new FileSearchOptions()
         {
-            AllowedExtensions = Core.GetSupportedFileExtensions(),
-            UseExplorerSortOrder = Core.Config.EnableExplorerSortOrder,
-            SearchSubDirectories = Core.Config.EnableSubfoldersLoading,
-            GroupByDir = Core.Config.EnableImageFolderGrouping,
-            IncludeHidden = Core.Config.EnableHiddenImagesLoading,
-            OrderBy = Core.Config.ImageLoadingOrder,
-            OrderType = Core.Config.ImageLoadingOrderType,
-            ForegroundShell = Core.ShellProvider?.ForegroundShell,
+            AllowedExtensions = SupportedExtensions,
+            UseExplorerSortOrder = Settings.EnableExplorerSortOrder,
+            SearchSubDirectories = Settings.EnableSubfoldersLoading,
+            GroupByDir = Settings.EnableImageFolderGrouping,
+            IncludeHidden = Settings.EnableHiddenImagesLoading,
+            OrderBy = Settings.ImageLoadingOrder,
+            OrderType = Settings.ImageLoadingOrderType,
+            ForegroundShell = ForegroundShell,
         };
 
 
@@ -431,7 +442,7 @@ public partial class PhotoManager
         foreach (var path in changedList)
         {
             InvalidateCacheAt(path);
-            ThumbnailDiskCache.Invalidate(path);
+            InvalidateThumbnail(path);
         }
 
         string currentFilePath;
@@ -469,73 +480,81 @@ public partial class PhotoManager
             // small delay to collect more items that may arrive in a burst
             Thread.Sleep(100);
 
-            var deletedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            while (_deleteQueue.TryDequeue(out var filePath))
-            {
-                deletedSet.Add(filePath);
-            }
-            var deletedList = new List<string>(deletedSet);
-
-            if (deletedList.Count == 0) continue;
+            ProcessPendingDeletes();
+        }
+    }
 
 
-            string currentFilePath;
-            int currentIndex;
-            lock (_lock)
-            {
-                currentIndex = CurrentIndex;
-                currentFilePath = CurrentFilePath;
-            }
+    /// <summary>
+    /// Removes a batch while preserving the selected photo or its replacement slot.
+    /// </summary>
+    internal void ProcessPendingDeletes()
+    {
+        var deletedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (_deleteQueue.TryDequeue(out var filePath))
+        {
+            deletedSet.Add(filePath);
+        }
+        var deletedList = new List<string>(deletedSet);
 
-            // check if the currently viewed photo was deleted
-            var currentWasDeleted = deletedSet.Contains(currentFilePath);
-            var affectedCurrentFilePath = currentWasDeleted ? currentFilePath : null;
+        if (deletedList.Count == 0) return;
 
-            // deletions ahead of the current photo shift the slot its successor lands in
-            var deletedBeforeCurrent = 0;
-            if (currentWasDeleted)
-            {
-                foreach (var filePath in deletedList)
-                {
-                    var index = IndexOf(filePath);
-                    if (index >= 0 && index < currentIndex) deletedBeforeCurrent++;
-                }
-            }
 
-            // remove from list
-            var removedAny = false;
+        string currentFilePath;
+        int currentIndex;
+        lock (_lock)
+        {
+            currentIndex = CurrentIndex;
+            currentFilePath = CurrentFilePath;
+        }
+
+        // check if the currently viewed photo was deleted
+        var currentWasDeleted = deletedSet.Contains(currentFilePath);
+        var affectedCurrentFilePath = currentWasDeleted ? currentFilePath : null;
+
+        // deletions ahead of the current photo shift the slot its successor lands in
+        var deletedBeforeCurrent = 0;
+        if (currentWasDeleted)
+        {
             foreach (var filePath in deletedList)
             {
-                if (IndexOf(filePath) < 0) continue;
-
-                Remove(filePath);
-                removedAny = true;
+                var index = IndexOf(filePath);
+                if (index >= 0 && index < currentIndex) deletedBeforeCurrent++;
             }
-
-            if (removedAny)
-            {
-                // Remove() never touches the selection, so re-anchor it: the surviving current photo's
-                // new index, else the slot its successor shifted into (Count when it had none)
-                lock (_lock)
-                {
-                    _currentIndex = currentWasDeleted
-                        ? Math.Min(currentIndex - deletedBeforeCurrent, (int)Count)
-                        : IndexOf(currentFilePath);
-                }
-
-                // removals shifted indexes, so cache index tracking no longer maps to the right photos
-                lock (_cacheLock)
-                {
-                    _cachedIndexes.Clear();
-                }
-            }
-
-            FileWatcherChanged?.Invoke(this, new FileWatcherChangedEventArgs(
-                ChangeType.DELETED,
-                deletedList,
-                null,
-                affectedCurrentFilePath));
         }
+
+        // remove from list
+        var removedAny = false;
+        foreach (var filePath in deletedList)
+        {
+            if (IndexOf(filePath) < 0) continue;
+
+            Remove(filePath);
+            removedAny = true;
+        }
+
+        if (removedAny)
+        {
+            // Keep the surviving photo selected or leave its successor in the deleted slot.
+            lock (_lock)
+            {
+                _currentIndex = currentWasDeleted
+                    ? Math.Min(currentIndex - deletedBeforeCurrent, (int)Count)
+                    : IndexOf(currentFilePath);
+            }
+
+            // removals shifted indexes, so cache index tracking no longer maps to the right photos
+            lock (_cacheLock)
+            {
+                _cachedIndexes.Clear();
+            }
+        }
+
+        FileWatcherChanged?.Invoke(this, new FileWatcherChangedEventArgs(
+            ChangeType.DELETED,
+            deletedList,
+            null,
+            affectedCurrentFilePath));
     }
 
     #endregion // Batch processors

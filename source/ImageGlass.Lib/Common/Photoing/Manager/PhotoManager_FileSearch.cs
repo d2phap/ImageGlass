@@ -83,7 +83,7 @@ public partial class PhotoManager
         bool reloadInitPhoto)
     {
         // 1. stop any ongoing search
-        Core.FileSearchProvider.CancelSearching();
+        SearchProvider.CancelSearching();
 
         // enumeration emits absolute paths; inputs must match or the init photo never resolves
         var absPaths = paths.Select(BHelper.ResolvePath).ToList();
@@ -110,7 +110,7 @@ public partial class PhotoManager
             InitPhoto = preservedPhoto ?? new Photo(initFilePath);
         }
 
-        _ = Core.FileSearchProvider.SearchAsync(DistinctDirs, searchOptions, progressFn);
+        _ = SearchProvider.SearchAsync(DistinctDirs, searchOptions, progressFn);
 
         return InitPhoto;
     }

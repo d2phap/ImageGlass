@@ -66,23 +66,31 @@ public sealed class PhotoFrameReader : PhDisposable
     /// <summary>
     /// Opens a file for reading its frames with <paramref name="readOptions"/>; <c>null</c> when no codec reads it.
     /// </summary>
-    public static async Task<PhotoFrameReader?> OpenAsync(string filePath, PhotoReadOptions readOptions, CancellationToken token)
+    public static Task<PhotoFrameReader?> OpenAsync(string filePath, PhotoReadOptions readOptions, CancellationToken token)
+        => OpenAsync(Core.CodecRegistry, Core.IsDestColorProfileSupported, filePath, readOptions, token);
+
+
+    /// <summary>
+    /// Opens a reader with a fixed registry and display profile capability.
+    /// </summary>
+    internal static async Task<PhotoFrameReader?> OpenAsync(CodecRegistry registry, bool supportsProfile,
+        string filePath, PhotoReadOptions readOptions, CancellationToken token)
     {
-        var meta = await LoadMetadataAsync(filePath, token).ConfigureAwait(false);
+        var meta = await LoadMetadataAsync(registry, filePath, token).ConfigureAwait(false);
         if (meta is null) return null;
 
         // a vector file is read as raster frames here; vector drawing is the caller's own path
         var context = new CodecSelectionContext
         {
             EnableVectorRenderer = false,
-            IsDestColorProfileSupported = Core.IsDestColorProfileSupported,
+            IsDestColorProfileSupported = supportsProfile,
         };
 
-        var reader = new PhotoFrameReader(meta, Core.CodecRegistry.SelectDecodeCodec(meta, context), context, readOptions);
+        var reader = new PhotoFrameReader(meta, registry.SelectDecodeCodec(meta, context), context, readOptions);
 
         try
         {
-            await reader.ReadFirstFrameAsync(token).ConfigureAwait(false);
+            await reader.ReadFirstFrameAsync(registry, token).ConfigureAwait(false);
             return reader;
         }
         catch
@@ -129,14 +137,14 @@ public sealed class PhotoFrameReader : PhDisposable
     /// <summary>
     /// Decodes frame 0, which also tells whether the codec renders frames through an animator.
     /// </summary>
-    private async Task ReadFirstFrameAsync(CancellationToken token)
+    private async Task ReadFirstFrameAsync(CodecRegistry registry, CancellationToken token)
     {
         if (_codec is null) return;
 
         CodecDecodeResult? result = null;
         try
         {
-            result = await Core.CodecRegistry.DecodeAsync(Metadata, _readOptions with { FrameIndex = 0 }, _context, token).ConfigureAwait(false);
+            result = await registry.DecodeAsync(Metadata, _readOptions with { FrameIndex = 0 }, _context, token).ConfigureAwait(false);
 
             // the codec that took frame 0 reads the rest; none means every claimant declined, so Magick reads them
             _codec = result?.Codec;
@@ -199,11 +207,11 @@ public sealed class PhotoFrameReader : PhDisposable
     /// <summary>
     /// Loads the metadata through the codec registry; <c>null</c> when no codec reads the file.
     /// </summary>
-    private static async Task<PhotoMetadata?> LoadMetadataAsync(string filePath, CancellationToken token)
+    private static async Task<PhotoMetadata?> LoadMetadataAsync(CodecRegistry registry, string filePath, CancellationToken token)
     {
         try
         {
-            return await Core.CodecRegistry.LoadMetadataAsync(filePath, null, token).ConfigureAwait(false);
+            return await registry.LoadMetadataAsync(filePath, null, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)

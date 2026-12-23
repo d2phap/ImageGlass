@@ -34,15 +34,55 @@ namespace ImageGlass.Common.Photoing;
 /// </summary>
 internal static class ThumbnailDiskCache
 {
-    private static string? _cacheDir;
-    private static InterlockedBool _cleanupScheduled = new(false);
-    private static readonly Lock _evictionLock = new();
+    private static readonly ThumbnailCacheStore Store = new(
+        () => BHelper.ConfigDir(Dir.Cache, Dir.Cache_Thumbnails),
+        () => Core.Config.GalleryCacheSizeInMb * 1024L * 1024L);
+
+
+    /// <summary>
+    /// Returns a thumbnail only if it is at least as recent as the source.
+    /// </summary>
+    public static Task<SKImage?> TryGetAsync(string filePath, int thumbSize, DateTime sourceLastWriteTimeUtc, CancellationToken token = default)
+        => Store.TryGetAsync(filePath, thumbSize, sourceLastWriteTimeUtc, token);
+
+
+    /// <summary>
+    /// Stores a thumbnail without taking ownership of the caller's image.
+    /// </summary>
+    public static Task PutAsync(string filePath, int thumbSize, SKImage image, CancellationToken token = default)
+        => Store.PutAsync(filePath, thumbSize, image, token);
+
+
+    /// <summary>
+    /// Drops every cached size of the edited file.
+    /// </summary>
+    public static void Invalidate(string filePath) => Store.Invalidate(filePath);
+
+
+    /// <summary>
+    /// Returns any error encountered while clearing the gallery cache.
+    /// </summary>
+    public static Exception? Clear() => Store.Clear();
+}
+
+
+internal class ThumbnailCacheStore(Func<string> getDirectory, Func<long> getByteLimit)
+{
+    /// <summary>
+    /// Keeps disk maintenance off the thumbnail loading path.
+    /// </summary>
+    internal virtual void ScheduleMaintenance(Action action) => _ = Task.Run(action, CancellationToken.None);
+
+
+    private string? _cacheDir;
+    private InterlockedBool _cleanupScheduled = new(false);
+    private readonly Lock _evictionLock = new();
 
 
     /// <summary>
     /// Gets the cache directory path, creating it on first access.
     /// </summary>
-    private static string CacheDir => _cacheDir ??= BHelper.ConfigDir(Dir.Cache, Dir.Cache_Thumbnails);
+    private string CacheDir => _cacheDir ??= getDirectory();
 
 
 
@@ -51,9 +91,9 @@ internal static class ThumbnailDiskCache
     /// <summary>
     /// Tries to load a cached thumbnail from disk.
     /// </summary>
-    public static async Task<SKImage?> TryGetAsync(string filePath, int thumbSize, DateTime sourceLastWriteTimeUtc, CancellationToken token = default)
+    public async Task<SKImage?> TryGetAsync(string filePath, int thumbSize, DateTime sourceLastWriteTimeUtc, CancellationToken token = default)
     {
-        if (Core.Config.GalleryCacheSizeInMb == 0)
+        if (getByteLimit() == 0)
         {
             ScheduleCleanupOnce();
             return null;
@@ -109,10 +149,10 @@ internal static class ThumbnailDiskCache
     /// background thread so it never blocks the gallery pipeline, so this must be awaited rather
     /// than fired and forgotten.
     /// </remarks>
-    public static async Task PutAsync(string filePath,
+    public async Task PutAsync(string filePath,
         int thumbSize, SKImage image, CancellationToken token = default)
     {
-        if (Core.Config.GalleryCacheSizeInMb == 0)
+        if (getByteLimit() == 0)
         {
             ScheduleCleanupOnce();
             return;
@@ -141,16 +181,16 @@ internal static class ThumbnailDiskCache
         }, token).ConfigureAwait(false);
 
         // fire-and-forget eviction check
-        _ = Task.Run(TryEvict, CancellationToken.None);
+        ScheduleMaintenance(TryEvict);
     }
 
 
     /// <summary>
     /// Removes all cached thumbnails for a specific file (all sizes).
     /// </summary>
-    public static void Invalidate(string filePath)
+    public void Invalidate(string filePath)
     {
-        if (Core.Config.GalleryCacheSizeInMb == 0) return;
+        if (getByteLimit() == 0) return;
         if (string.IsNullOrEmpty(filePath)) return;
 
         try
@@ -176,7 +216,7 @@ internal static class ThumbnailDiskCache
     /// Clears the entire disk cache. Returns the failure, or <c>null</c> when the cache is gone
     /// (a thumbnail being written concurrently can keep the folder locked).
     /// </summary>
-    public static Exception? Clear()
+    public Exception? Clear()
     {
         try
         {
@@ -216,7 +256,7 @@ internal static class ThumbnailDiskCache
     /// <summary>
     /// Gets the full cache file path for a given source file and thumbnail size.
     /// </summary>
-    private static string GetCacheFilePath(string filePath, int thumbSize)
+    private string GetCacheFilePath(string filePath, int thumbSize)
     {
         var pathHash = ComputePathHash(filePath);
         return Path.Combine(CacheDir, $"{pathHash}_{thumbSize}.webp");
@@ -227,13 +267,13 @@ internal static class ThumbnailDiskCache
     /// Evicts oldest-accessed cache files if total size exceeds budget.
     /// Uses <see cref="Lock.TryEnter()"/> to ensure only one eviction runs at a time.
     /// </summary>
-    private static void TryEvict()
+    private void TryEvict()
     {
         if (!_evictionLock.TryEnter()) return;
 
         try
         {
-            var maxBytes = (long)Core.Config.GalleryCacheSizeInMb * 1024L * 1024L;
+            var maxBytes = getByteLimit();
             if (maxBytes <= 0) return;
 
             var dir = new DirectoryInfo(CacheDir);
@@ -272,11 +312,11 @@ internal static class ThumbnailDiskCache
     /// <summary>
     /// Schedules a one-time cleanup of old cache files when caching is disabled.
     /// </summary>
-    private static void ScheduleCleanupOnce()
+    private void ScheduleCleanupOnce()
     {
         if (_cleanupScheduled.SetTrue())
         {
-            _ = Task.Run(Clear, CancellationToken.None);
+            ScheduleMaintenance(() => Clear());
         }
     }
 

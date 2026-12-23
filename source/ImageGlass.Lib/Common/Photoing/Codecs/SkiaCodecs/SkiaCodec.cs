@@ -426,7 +426,7 @@ public static partial class SkiaCodec
     /// <summary>
     /// Checks whether a full pixel buffer for the info stays within Skia's byte-size ceiling.
     /// </summary>
-    private static bool FitsInPixelBuffer(SKImageInfo info)
+    internal static bool FitsInPixelBuffer(SKImageInfo info)
     {
         return (long)info.Width * info.Height * info.BytesPerPixel <= MAX_PIXEL_BUFFER_BYTES;
     }
@@ -436,7 +436,7 @@ public static partial class SkiaCodec
     /// Returns the linear scale that brings a <c>width * height * bytesPerPixel</c> buffer
     /// under the ceiling, or 1 when it already fits.
     /// </summary>
-    private static double GetPixelBufferFitScale(long width, long height, int bytesPerPixel)
+    internal static double GetPixelBufferFitScale(long width, long height, int bytesPerPixel)
     {
         var bytes = width * height * bytesPerPixel;
         if (bytes <= 0 || bytes <= MAX_PIXEL_BUFFER_BYTES) return 1;

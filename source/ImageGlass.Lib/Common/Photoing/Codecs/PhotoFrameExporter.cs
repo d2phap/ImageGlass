@@ -40,22 +40,29 @@ public static class PhotoFrameExporter
     /// </summary>
     /// <param name="srcFilePath">The full path of source file.</param>
     /// <param name="destFolder">The destination folder to save to.</param>
-    public static async IAsyncEnumerable<(int FrameNumber, int FrameCount, string FileName)> SaveFramesAsync(
-        string srcFilePath, string destFolder,
+    public static IAsyncEnumerable<(int FrameNumber, int FrameCount, string FileName)> SaveFramesAsync(
+        string srcFilePath, string destFolder, CancellationToken token = default)
+        => SaveFramesAsync(Core.CodecRegistry, CreateSelectionContext(), srcFilePath, destFolder, token);
+
+
+    /// <summary>
+    /// Keeps all pages of an export on the decoder that supplied the first frame.
+    /// </summary>
+    internal static async IAsyncEnumerable<(int FrameNumber, int FrameCount, string FileName)> SaveFramesAsync(
+        CodecRegistry registry, CodecSelectionContext context, string srcFilePath, string destFolder,
         [EnumeratorCancellation] CancellationToken token = default)
     {
         // create dirs unless it does not exist
         Directory.CreateDirectory(destFolder);
 
         // 1. resolve the codec that decodes this file in the viewer
-        var meta = await LoadMetadataAsync(srcFilePath, token).ConfigureAwait(false);
-        var context = CreateSelectionContext();
-        var codec = meta is null ? null : Core.CodecRegistry.SelectDecodeCodec(meta, context);
+        var meta = await LoadMetadataAsync(registry, srcFilePath, token).ConfigureAwait(false);
+        var codec = meta is null ? null : registry.SelectDecodeCodec(meta, context);
 
         // Magick gains nothing from per-frame decoding: its collection path reads every
         // frame in a single pass, so let it keep the files it already owns.
         var isMagickDecoder = codec is null
-            || ReferenceEquals(codec, Core.CodecRegistry.FallbackDecodeCodec);
+            || ReferenceEquals(codec, registry.FallbackDecodeCodec);
 
 
         // 2. the first decode tells us how the codec exposes frames: animated codecs return an
@@ -65,11 +72,11 @@ public static class PhotoFrameExporter
 
         if (meta is not null && codec is not null && !isMagickDecoder)
         {
-            var firstResult = await TryDecodeFirstFrameAsync(meta, context, token).ConfigureAwait(false);
+            var firstResult = await TryDecodeFirstFrameAsync(registry, meta, context, token).ConfigureAwait(false);
 
             // the codec that took frame 0 decodes the rest; Magick taking over after a decline keeps its single pass
             codec = firstResult?.Codec;
-            if (ReferenceEquals(codec, Core.CodecRegistry.FallbackDecodeCodec))
+            if (ReferenceEquals(codec, registry.FallbackDecodeCodec))
             {
                 firstResult?.Dispose();
                 firstResult = null;
@@ -164,11 +171,11 @@ public static class PhotoFrameExporter
     /// Loads the photo metadata through the codec registry. Returns <c>null</c> when no codec
     /// can read the file, which routes the export to the Magick fallback.
     /// </summary>
-    private static async Task<PhotoMetadata?> LoadMetadataAsync(string srcFilePath, CancellationToken token)
+    private static async Task<PhotoMetadata?> LoadMetadataAsync(CodecRegistry registry, string srcFilePath, CancellationToken token)
     {
         try
         {
-            return await Core.CodecRegistry.LoadMetadataAsync(srcFilePath, null, token).ConfigureAwait(false);
+            return await registry.LoadMetadataAsync(srcFilePath, null, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { return null; }
         catch (Exception ex)
@@ -215,13 +222,13 @@ public static class PhotoFrameExporter
     /// <summary>
     /// Decodes frame 0 with the first codec that takes the file. Returns <c>null</c> when the decode fails or none takes it.
     /// </summary>
-    private static async Task<CodecDecodeResult?> TryDecodeFirstFrameAsync(PhotoMetadata meta,
+    private static async Task<CodecDecodeResult?> TryDecodeFirstFrameAsync(CodecRegistry registry, PhotoMetadata meta,
         CodecSelectionContext context, CancellationToken token)
     {
         try
         {
             var options = new PhotoReadOptions() { FrameIndex = 0 };
-            return await Core.CodecRegistry.DecodeAsync(meta, options, context, token).ConfigureAwait(false);
+            return await registry.DecodeAsync(meta, options, context, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { return null; }
         catch (Exception ex)

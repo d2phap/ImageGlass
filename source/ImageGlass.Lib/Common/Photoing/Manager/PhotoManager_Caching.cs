@@ -26,6 +26,13 @@ namespace ImageGlass.Common.Photoing;
 
 public partial class PhotoManager
 {
+    /// <summary>
+    /// Matches the viewer's color settings for prefetched frames.
+    /// </summary>
+    internal virtual DisplayColorPass GetDisplayPass(PhotoMetadata metadata)
+        => DisplayColorPass.For(metadata, Settings.EnableHdrToneMapping);
+
+
     private CancellationTokenSource? _cacheCts;
     private readonly Lock _cacheLock = new();
 
@@ -77,10 +84,10 @@ public partial class PhotoManager
     /// <summary>
     /// Whether photo caching runs at all: zeroing any one budget turns it off.
     /// </summary>
-    public bool IsCachingEnabled => Core.Config.CacheMaxFiles > 0
-        && Core.Config.CacheMaxMemoryInMb > 0
-        && Core.Config.CacheMaxFileSizeInMb > 0
-        && Core.Config.CacheMaxDimension > 0;
+    public bool IsCachingEnabled => Settings.CacheMaxFiles > 0
+        && Settings.CacheMaxMemoryInMb > 0
+        && Settings.CacheMaxFileSizeInMb > 0
+        && Settings.CacheMaxDimension > 0;
 
 
     /// <summary>
@@ -89,7 +96,7 @@ public partial class PhotoManager
     public void RequestCacheAround(int centerIndex)
     {
         // skip caching during quick browsing (user is holding arrow keys)
-        if (Core.API.IsQuickBrowsing) return;
+        if (IsQuickBrowsing) return;
 
         CancellationToken token;
         lock (_cacheLock)
@@ -217,14 +224,14 @@ public partial class PhotoManager
     /// <summary>
     /// Core caching loop: expands outward from the center until the memory budget is spent or the list runs out.
     /// </summary>
-    private async Task RunCacheAroundAsync(int centerIndex, bool isSlideshow, CancellationToken token)
+    internal async Task RunCacheAroundAsync(int centerIndex, bool isSlideshow, CancellationToken token)
     {
         try
         {
-            var maxFiles = Core.Config.CacheMaxFiles;
-            var maxMemoryBytes = (long)Core.Config.CacheMaxMemoryInMb * 1024L * 1024L;
-            var maxFileSizeBytes = (long)(Core.Config.CacheMaxFileSizeInMb * 1024.0 * 1024.0);
-            var maxDimension = Core.Config.CacheMaxDimension;
+            var maxFiles = Settings.CacheMaxFiles;
+            var maxMemoryBytes = (long)Settings.CacheMaxMemoryInMb * 1024L * 1024L;
+            var maxFileSizeBytes = (long)(Settings.CacheMaxFileSizeInMb * 1024.0 * 1024.0);
+            var maxDimension = Settings.CacheMaxDimension;
             var totalCount = (int)Count;
 
             if (totalCount == 0 || centerIndex < 0) return;
@@ -233,7 +240,7 @@ public partial class PhotoManager
             var maxRange = Math.Min(totalCount / 2 + 1, totalCount);
 
             // a slideshow only advances forward, so it looks ahead instead of spiralling
-            var canLoop = !isSlideshow || Core.Config.EnableLoopSlideshow;
+            var canLoop = !isSlideshow || Settings.EnableLoopSlideshow;
             var indexes = GenerateSpiralIndexes(centerIndex, maxRange, totalCount,
                 primaryDirection: isSlideshow ? 1 : 0, canLoop);
 
@@ -251,7 +258,7 @@ public partial class PhotoManager
                 if (token.IsCancellationRequested) return;
 
                 // the user can start holding a navigation key mid-pass
-                if (Core.API.IsQuickBrowsing) return;
+                if (IsQuickBrowsing) return;
 
                 var photo = Get(idx);
                 if (photo is null) continue;
@@ -281,7 +288,7 @@ public partial class PhotoManager
                 }
 
                 // decode under the same policy the viewer uses, or a cache hit later serves it wrong
-                photo.ReadOptions = PhotoReadOptions.FromConfig(photo.GetDefaultFrameIndex());
+                photo.ReadOptions = PhotoReadOptions.FromConfig(Settings, photo.GetDefaultFrameIndex());
 
                 if (!isSlideshow)
                 {
@@ -363,7 +370,7 @@ public partial class PhotoManager
     /// This preserves insertion order, unlike <see cref="BHelper.GenerateWrappedIndexes"/>
     /// which uses an unordered HashSet.
     /// </summary>
-    private static List<int> GenerateSpiralIndexes(int centerIndex, int maxRange, int totalCount,
+    internal static List<int> GenerateSpiralIndexes(int centerIndex, int maxRange, int totalCount,
         int primaryDirection = 0, bool canLoop = true)
     {
         var result = new List<int>(maxRange * 2);
@@ -446,13 +453,13 @@ public partial class PhotoManager
     /// <summary>
     /// Color-manages a cached photo ahead of its view when the budget has room, returning the bytes that added.
     /// </summary>
-    private static async Task<long> PrepareForDisplayAsync(Photo photo, long usedMemory, long maxMemoryBytes,
+    private async Task<long> PrepareForDisplayAsync(Photo photo, long usedMemory, long maxMemoryBytes,
         bool isGuaranteed, CancellationToken token)
     {
         if (token.IsCancellationRequested) return 0;
 
         // the main viewer renders HDR exactly when this setting says so
-        var pass = DisplayColorPass.For(photo.Metadata, Core.Config.EnableHdrToneMapping);
+        var pass = GetDisplayPass(photo.Metadata);
         if (pass.IsNoOp) return 0;
 
         // tone mapping ends in 8-bit, a profile conversion keeps the decoded depth
@@ -482,7 +489,7 @@ public partial class PhotoManager
     /// <summary>
     /// Estimates memory from metadata before the photo is fully loaded.
     /// </summary>
-    private static long EstimatePhotoMemoryFromMetadata(Photo photo)
+    internal static long EstimatePhotoMemoryFromMetadata(Photo photo)
     {
         var (w, h) = photo.EstimatedDecodeSize;
         if (w == 0 || h == 0) return 8L * 1024 * 1024; // fallback estimate: 8 MB
