@@ -264,6 +264,8 @@ internal sealed class ToolPipeServer : IDisposable
             _activeBuffers.Remove(req.MmfPath);
             try { File.Delete(entry.Path); } catch { }
         }
+
+        SendResponse(msg.RequestId, null);
     }
 
 
