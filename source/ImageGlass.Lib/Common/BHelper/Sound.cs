@@ -39,7 +39,23 @@ public partial class BHelper
     /// <summary>
     /// A Linux command-line audio player: the executable plus its non-file arguments.
     /// </summary>
-    private sealed record LinuxSoundPlayer(string Exe, string[] Args);
+    internal sealed record LinuxSoundPlayer(string Exe, string[] Args)
+    {
+        /// <summary>
+        /// Keeps the asset path separate from command-line switches.
+        /// </summary>
+        internal ProcessStartInfo CreateStartInfo(string filePath)
+        {
+            var psi = new ProcessStartInfo(Exe)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (var arg in Args) psi.ArgumentList.Add(arg);
+            psi.ArgumentList.Add(filePath);
+            return psi;
+        }
+    }
 
     /// <summary>
     /// Candidates in preference order, sound-server aware first. No single one covers every
@@ -69,7 +85,8 @@ public partial class BHelper
             // NetCoreAudio hardcodes `aplay` on Linux, so resolve a player that actually exists
             if (OS == OSType.Linux)
             {
-                await PlayLinuxSoundAsync(filePath).ConfigureAwait(false);
+                _linuxSoundPlayer = await PlayLinuxSoundAsync(filePath, _linuxSoundPlayer, TryPlayLinuxSoundAsync)
+                    .ConfigureAwait(false);
                 return;
             }
 
@@ -87,26 +104,21 @@ public partial class BHelper
     /// Plays <paramref name="filePath"/> with the first player that runs to a clean exit, then
     /// reuses it: a player can be installed yet fail for want of the sound server it talks to.
     /// </summary>
-    private static async Task PlayLinuxSoundAsync(string filePath)
+    internal static async Task<LinuxSoundPlayer?> PlayLinuxSoundAsync(string filePath, LinuxSoundPlayer? cached,
+        Func<ProcessStartInfo, Task<bool>> tryPlay)
     {
-        // a remembered player can be uninstalled mid-session, so re-probe rather than stay mute
-        var cached = _linuxSoundPlayer;
-        if (cached is not null
-            && await TryPlayLinuxSoundAsync(cached, filePath).ConfigureAwait(false))
+        if (cached is not null && await tryPlay(cached.CreateStartInfo(filePath)).ConfigureAwait(false))
         {
-            return;
+            return cached;
         }
-        _linuxSoundPlayer = null;
 
         foreach (var player in LINUX_SOUND_PLAYERS)
         {
             if (player == cached) continue;
-            if (await TryPlayLinuxSoundAsync(player, filePath).ConfigureAwait(false))
-            {
-                _linuxSoundPlayer = player;
-                return;
-            }
+            if (await tryPlay(player.CreateStartInfo(filePath)).ConfigureAwait(false)) return player;
         }
+
+        return null;
     }
 
 
@@ -114,17 +126,8 @@ public partial class BHelper
     /// Runs one player to completion.
     /// </summary>
     /// <returns><c>false</c> if it is missing or failed, so the caller should try the next one.</returns>
-    private static async Task<bool> TryPlayLinuxSoundAsync(LinuxSoundPlayer player, string filePath)
+    private static async Task<bool> TryPlayLinuxSoundAsync(ProcessStartInfo psi)
     {
-        var psi = new ProcessStartInfo(player.Exe)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var arg in player.Args) psi.ArgumentList.Add(arg);
-        psi.ArgumentList.Add(filePath);
-
-        // a missing executable throws Win32Exception
         Process? proc;
         try
         {
@@ -182,30 +185,29 @@ public partial class BHelper
     {
         lock (_notificationSoundLock)
         {
-            if (_notificationSoundPath is not null && File.Exists(_notificationSoundPath))
-            {
-                return _notificationSoundPath;
-            }
-
-            try
-            {
-                var filePath = ConfigDir(Dir.Temporary, "ig_notification.wav");
-
-                using (var assetStream = AssetLoader.Open(new Uri(NOTIFICATION_SOUND_ASSET)))
-                using (var fileStream = File.Create(filePath))
-                {
-                    assetStream.CopyTo(fileStream);
-                }
-
-                _notificationSoundPath = filePath;
-            }
-            catch
-            {
-                _notificationSoundPath = null;
-            }
-
-            return _notificationSoundPath;
+            return _notificationSoundPath = GetNotificationSoundPath(_notificationSoundPath,
+                static () => ConfigDir(Dir.Temporary, "ig_notification.wav"),
+                static () => AssetLoader.Open(new Uri(NOTIFICATION_SOUND_ASSET)));
         }
+    }
+
+
+    /// <summary>
+    /// Reuses the extracted file while it exists and retries after a failed extraction.
+    /// </summary>
+    internal static string? GetNotificationSoundPath(string? cached, Func<string> getPath, Func<Stream> openAsset)
+    {
+        if (cached is not null && File.Exists(cached)) return cached;
+
+        try
+        {
+            var filePath = getPath();
+            using var assetStream = openAsset();
+            using var fileStream = File.Create(filePath);
+            assetStream.CopyTo(fileStream);
+            return filePath;
+        }
+        catch { return null; }
     }
 
 }

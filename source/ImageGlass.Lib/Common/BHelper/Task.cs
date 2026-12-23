@@ -44,7 +44,7 @@ public partial class BHelper
     public static void Debounce(int delayMs, Action action, bool runUIThread = false)
     {
         // Pass 'action' as both the dictionary key and the workload
-        DebounceInternal(action, delayMs, action, runUIThread);
+        _ = DebounceInternal(action, delayMs, action, runUIThread);
     }
 
 
@@ -56,14 +56,14 @@ public partial class BHelper
     {
         // Pass 'action' as the key to ensure we cancel previous calls to THIS method.
         // Create a lightweight closure for the workload to capture the new 'param'.
-        DebounceInternal(action, delayMs, () => action(param), runUIThread);
+        _ = DebounceInternal(action, delayMs, () => action(param), runUIThread);
     }
 
 
     /// <summary>
     /// Core logic to handle cancellation, delay, and execution.
     /// </summary>
-    private static void DebounceInternal(object key, int delayMs, Action workload, bool runUIThread)
+    internal static Task DebounceInternal(object key, int delayMs, Action workload, bool runUIThread)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(delayMs, Timeout.Infinite);
         var cts = new CancellationTokenSource();
@@ -78,7 +78,7 @@ public partial class BHelper
         previous?.Cancel();
         previous?.Dispose();
 
-        delay.ContinueWith(_ =>
+        return delay.ContinueWith(_ =>
         {
             lock (_tokens)
             {
@@ -112,6 +112,15 @@ public partial class BHelper
     /// </summary>
     public static void GcCollect(int delayMs = 500)
     {
+        _ = ScheduleGcCollection(delayMs, CollectGarbage);
+    }
+
+
+    /// <summary>
+    /// Replaces any pending collection before its delay expires.
+    /// </summary>
+    internal static Task ScheduleGcCollection(int delayMs, Action collect)
+    {
         var newCts = new CancellationTokenSource();
         var token = newCts.Token;
         var oldCts = Interlocked.Exchange(ref _cancelGcCollect, newCts);
@@ -119,16 +128,26 @@ public partial class BHelper
         oldCts?.Cancel();
         oldCts?.Dispose();
 
-        _ = GCCollectAsync(delayMs, token);
+        return GCCollectAsync(delayMs, token, collect);
     }
 
 
-    private static async Task GCCollectAsync(int delayMs, CancellationToken token)
+    /// <summary>
+    /// Runs the collection only if it is still pending after the delay.
+    /// </summary>
+    private static async Task GCCollectAsync(int delayMs, CancellationToken token, Action collect)
     {
         await Task.Delay(delayMs, token);
         token.ThrowIfCancellationRequested();
+        collect();
+    }
 
-        // Collect system garbage
+
+    /// <summary>
+    /// Compacts the large object heap and reclaims finalized objects.
+    /// </summary>
+    private static void CollectGarbage()
+    {
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
 
         GC.Collect();

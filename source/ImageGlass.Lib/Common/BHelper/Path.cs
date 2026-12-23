@@ -62,11 +62,7 @@ public partial class BHelper
     /// </summary>
     public static string BaseDir(params string[] paths)
     {
-        var newPaths = paths.ToList();
-        newPaths.Insert(0, BasePath);
-        var path = Path.Combine([.. newPaths]);
-
-        return ToProcessPath(path);
+        return ToProcessPath(Path.Combine([BasePath, .. paths]), _appDirMount.Value);
     }
 
 
@@ -76,44 +72,27 @@ public partial class BHelper
     /// </summary>
     public static string ConfigDir(params string[] paths)
     {
-        var isDirCreated = false;
-
-        // 1. auto-create built-in directory if not exist
-        if (paths.Length > 0)
-        {
-            var firstPath = paths[0];
-            var isBuiltinDir = firstPath.Equals(Dir.Themes, StringComparison.OrdinalIgnoreCase)
-                || firstPath.Equals(Dir.ExtIcons, StringComparison.OrdinalIgnoreCase)
-                || firstPath.Equals(Dir.Language, StringComparison.OrdinalIgnoreCase)
-                || firstPath.Equals(Dir.Plugins, StringComparison.OrdinalIgnoreCase)
-                || firstPath.Equals(Dir.Cache, StringComparison.OrdinalIgnoreCase)
-                || firstPath.Equals(Dir.Temporary, StringComparison.OrdinalIgnoreCase)
-                || firstPath.Equals(Dir.Logs, StringComparison.OrdinalIgnoreCase)
-                || firstPath.Equals(Dir.Transitions, StringComparison.OrdinalIgnoreCase);
-
-            // create the built-in directory if not exist
-            if (isBuiltinDir)
-            {
-                var builtinConfigPath = Path.Combine(ConfigPath, firstPath);
-                TryCreateDirectory(builtinConfigPath);
-                isDirCreated = true;
-            }
-        }
+        return GetConfigDir(ConfigPath, paths);
+    }
 
 
-        // 2. create the config directory if not exist
-        if (!isDirCreated)
-        {
-            TryCreateDirectory(ConfigPath);
-        }
+    /// <summary>
+    /// Resolves a config path and ensures its built-in folder exists.
+    /// </summary>
+    internal static string GetConfigDir(string configPath, params string[] paths)
+    {
+        var firstPath = paths.FirstOrDefault();
+        var isBuiltIn = firstPath is not null && (firstPath.Equals(Dir.Themes, StringComparison.OrdinalIgnoreCase)
+            || firstPath.Equals(Dir.ExtIcons, StringComparison.OrdinalIgnoreCase)
+            || firstPath.Equals(Dir.Language, StringComparison.OrdinalIgnoreCase)
+            || firstPath.Equals(Dir.Plugins, StringComparison.OrdinalIgnoreCase)
+            || firstPath.Equals(Dir.Cache, StringComparison.OrdinalIgnoreCase)
+            || firstPath.Equals(Dir.Temporary, StringComparison.OrdinalIgnoreCase)
+            || firstPath.Equals(Dir.Logs, StringComparison.OrdinalIgnoreCase)
+            || firstPath.Equals(Dir.Transitions, StringComparison.OrdinalIgnoreCase));
 
-
-        // 3. build the complete path
-        var newPaths = paths.ToList();
-        newPaths.Insert(0, ConfigPath);
-        var path = Path.Combine([.. newPaths]);
-
-        return path;
+        TryCreateDirectory(isBuiltIn ? Path.Combine(configPath, firstPath!) : configPath);
+        return Path.Combine([configPath, .. paths]);
     }
 
 
@@ -151,17 +130,25 @@ public partial class BHelper
 
         try
         {
-            const string key = "app-path=";
-
-            foreach (var line in File.ReadLines("/.flatpak-info"))
-            {
-                if (!line.StartsWith(key, StringComparison.Ordinal)) continue;
-
-                var realPath = line[key.Length..].Trim().TrimEnd('/');
-                return string.IsNullOrEmpty(realPath) ? null : ("/app", realPath);
-            }
+            return ParseAppDirMount(File.ReadLines("/.flatpak-info"));
         }
-        catch { }
+        catch { return null; }
+    }
+
+
+    /// <summary>
+    /// Reads the host location of the Flatpak app mount.
+    /// </summary>
+    internal static (string Mounted, string Real)? ParseAppDirMount(IEnumerable<string> lines)
+    {
+        const string key = "app-path=";
+        foreach (var line in lines)
+        {
+            if (!line.StartsWith(key, StringComparison.Ordinal)) continue;
+
+            var realPath = line[key.Length..].Trim().TrimEnd('/');
+            return string.IsNullOrEmpty(realPath) ? null : ("/app", realPath);
+        }
 
         return null;
     }
@@ -183,12 +170,20 @@ public partial class BHelper
     {
         if (string.IsNullOrEmpty(path)) return path ?? string.Empty;
 
-        var appDir = _appDirMount.Value;
-        var realPath = appDir is null
-            ? path
-            : SwapPathPrefix(path, appDir.Value.Mounted, appDir.Value.Real);
+        var realPath = ToHostPath(path, _appDirMount.Value);
 
         return Core.ShellProvider?.GetActualPath(realPath) ?? realPath;
+    }
+
+
+    /// <summary>
+    /// Translates the application mount for an external process.
+    /// </summary>
+    internal static string ToHostPath(string path, (string Mounted, string Real)? appDir)
+    {
+        return appDir is null
+            ? path
+            : SwapPathPrefix(path, appDir.Value.Mounted, appDir.Value.Real);
     }
 
 
@@ -196,10 +191,8 @@ public partial class BHelper
     /// Inverse of <see cref="GetRealPlatformPath"/>: maps a real app-dir path back to the mount this
     /// process reads through. Only the mount is undone; a redirected copy is already readable.
     /// </summary>
-    private static string ToProcessPath(string path)
+    internal static string ToProcessPath(string path, (string Mounted, string Real)? appDir)
     {
-        var appDir = _appDirMount.Value;
-
         return appDir is null
             ? path
             : SwapPathPrefix(path, appDir.Value.Real, appDir.Value.Mounted);
@@ -324,6 +317,22 @@ public partial class BHelper
     /// </summary>
     public static (List<string> DirPaths, List<string> FilePaths) GetDistinctDirsFromPaths(IEnumerable<string> pathList)
     {
+        return GetDistinctDirsFromPaths(pathList, ResolveShortcut);
+    }
+
+
+    /// <summary>
+    /// Gets the target of a shell shortcut when available.
+    /// </summary>
+    private static string? ResolveShortcut(string path) => Core.ShellProvider?.GetTargetPathFromShortcut(path);
+
+
+    /// <summary>
+    /// Groups input paths by directory after resolving shell shortcuts.
+    /// </summary>
+    internal static (List<string> DirPaths, List<string> FilePaths) GetDistinctDirsFromPaths(
+        IEnumerable<string> pathList, Func<string, string?> resolveShortcut)
+    {
         var hashedDirsList = new HashSet<string>();
         var hashedFilesList = new HashSet<string>();
 
@@ -342,9 +351,7 @@ public partial class BHelper
 
                 if (string.Equals(Path.GetExtension(path), Win32ShortcutExtension, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (Core.ShellProvider is null) continue;
-
-                    var shortcutPath = Core.ShellProvider.GetTargetPathFromShortcut(path);
+                    var shortcutPath = resolveShortcut(path);
                     if (string.IsNullOrEmpty(shortcutPath)) continue;
 
                     var shortcutPathType = BHelper.CheckPath(shortcutPath);
@@ -524,6 +531,15 @@ public partial class BHelper
     /// </summary>
     public static string ResolvePath(string? inputPath)
     {
+        return ResolvePath(inputPath, OS, ResolveShortcut);
+    }
+
+
+    /// <summary>
+    /// Resolves platform shortcuts after decoding the supplied path.
+    /// </summary>
+    internal static string ResolvePath(string? inputPath, OSType os, Func<string, string?> resolveShortcut)
+    {
         if (string.IsNullOrEmpty(inputPath))
             return inputPath ?? string.Empty;
 
@@ -551,11 +567,11 @@ public partial class BHelper
 
         if (string.Equals(Path.GetExtension(path), Win32ShortcutExtension, StringComparison.OrdinalIgnoreCase))
         {
-            path = Core.ShellProvider?.GetTargetPathFromShortcut(path) ?? path;
+            path = resolveShortcut(path) ?? path;
         }
 
         // macOS: a .app is a directory, so resolve to its inner executable for direct launching
-        if (OS == OSType.Mac
+        if (os == OSType.Mac
             && path.EndsWith(".app", StringComparison.OrdinalIgnoreCase)
             && Directory.Exists(path))
         {
@@ -648,23 +664,8 @@ public partial class BHelper
 
         try
         {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
-
-            // only tag our own http(s) pages with campaign params. Protocol URIs (ms-settings:,
-            // mailto:, ...) break if a query is appended, and third-party hosts (github.com) must
-            // never receive the app version or which button was clicked.
-            if (uri.Scheme is "http" or "https" && IsImageGlassHost(uri.Host))
-            {
-                var ub = new UriBuilder(uri);
-                var queries = HttpUtility.ParseQueryString(ub.Query);
-                queries["utm_source"] = $"app_{Core.BuildInfo.FullVersion}";
-                queries["utm_medium"] = "app_click";
-                queries["utm_campaign"] = campaign;
-
-                ub.Query = queries.ToString();
-                uri = ub.Uri;
-            }
-
+            var uri = BuildLaunchUri(url, campaign, static () => Core.BuildInfo.FullVersion);
+            if (uri is null) return;
 
             var launcher = TopLevel.GetTopLevel(visual)?.Launcher;
             if (launcher is not null)
@@ -673,6 +674,24 @@ public partial class BHelper
             }
         }
         catch { }
+    }
+
+
+    /// <summary>
+    /// Adds campaign data only to ImageGlass web links, preserving other protocol handlers.
+    /// </summary>
+    internal static Uri? BuildLaunchUri(string? url, string campaign, Func<string> getVersion)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
+        if (uri.Scheme is not ("http" or "https") || !IsImageGlassHost(uri.Host)) return uri;
+
+        var builder = new UriBuilder(uri);
+        var queries = HttpUtility.ParseQueryString(builder.Query);
+        queries["utm_source"] = $"app_{getVersion()}";
+        queries["utm_medium"] = "app_click";
+        queries["utm_campaign"] = campaign;
+        builder.Query = queries.ToString();
+        return builder.Uri;
     }
 
 
@@ -716,9 +735,18 @@ public partial class BHelper
     /// </summary>
     public static void DeleteFile(string filePath, bool moveToRecycleBin = true)
     {
-        if (Core.ShellProvider is not null)
+        DeleteFile(filePath, moveToRecycleBin, Core.ShellProvider is { } shell ? shell.DeleteFile : null);
+    }
+
+
+    /// <summary>
+    /// Defers deletion to the shell when available and otherwise uses the filesystem.
+    /// </summary>
+    internal static void DeleteFile(string filePath, bool moveToRecycleBin, Action<string, bool>? delete)
+    {
+        if (delete is not null)
         {
-            Core.ShellProvider.DeleteFile(filePath, moveToRecycleBin);
+            delete(filePath, moveToRecycleBin);
             return;
         }
 

@@ -60,8 +60,16 @@ public partial class BHelper
     /// </summary>
     public static void ApplyFlatpakHostSpawn(ProcessStartInfo psi)
     {
-        if (!IsFlatpakSandbox
-            || psi.UseShellExecute
+        if (IsFlatpakSandbox) ConfigureFlatpakHostSpawn(psi, GetRealPlatformPath);
+    }
+
+
+    /// <summary>
+    /// Wraps direct launches with the host executable and its unmodified argument list.
+    /// </summary>
+    internal static void ConfigureFlatpakHostSpawn(ProcessStartInfo psi, Func<string, string> getHostPath)
+    {
+        if (psi.UseShellExecute
             || string.IsNullOrEmpty(psi.FileName)
             || psi.FileName == "flatpak-spawn")
         {
@@ -73,7 +81,7 @@ public partial class BHelper
         var hostArgs = new List<string>(psi.ArgumentList.Count + 2)
         {
             "--host",
-            GetRealPlatformPath(psi.FileName),
+            getHostPath(psi.FileName),
         };
         hostArgs.AddRange(psi.ArgumentList);
 
@@ -213,19 +221,22 @@ public partial class BHelper
     /// <summary>
     /// Runs an executable, auto-relaunching it elevated if it reports admin is required.
     /// </summary>
-    public static async Task<IgExitCode> RunExeCmd(string exePath, IReadOnlyList<string>? args = null, bool waitForExit = true, bool showError = false)
+    public static Task<IgExitCode> RunExeCmd(string exePath, IReadOnlyList<string>? args = null, bool waitForExit = true, bool showError = false)
+    {
+        return RunWithElevationRetryAsync(asAdmin =>
+            RunExeAsync(exePath, args, asAdmin, waitForExit, showError && !asAdmin));
+    }
+
+
+    /// <summary>
+    /// Retries a launch once when the executable requests elevation.
+    /// </summary>
+    internal static async Task<IgExitCode> RunWithElevationRetryAsync(Func<bool, Task<int>> run)
     {
         try
         {
-            var code = (IgExitCode)await RunExeAsync(exePath, args, asAdmin: false, waitForExit, showError);
-
-            // elevation required -> retry as admin
-            if (code == IgExitCode.AdminRequired)
-            {
-                code = (IgExitCode)await RunExeAsync(exePath, args, asAdmin: true, waitForExit);
-            }
-
-            return code;
+            var code = (IgExitCode)await run(false);
+            return code == IgExitCode.AdminRequired ? (IgExitCode)await run(true) : code;
         }
         catch
         {
@@ -248,7 +259,7 @@ public partial class BHelper
         if (string.IsNullOrWhiteSpace(path)) return (int)IgExitCode.Error;
 
         using var proc = new Process();
-        ConfigureExeStart(proc.StartInfo, path.Trim(), args ?? [], asAdmin);
+        ConfigureExeStart(proc.StartInfo, path.Trim(), args ?? [], asAdmin, OS);
         proc.StartInfo.ErrorDialog = showError && proc.StartInfo.UseShellExecute;
 
         try
@@ -282,7 +293,7 @@ public partial class BHelper
     /// <summary>
     /// Configures <paramref name="psi"/> for a protocol, normal, or elevated launch per platform.
     /// </summary>
-    private static void ConfigureExeStart(ProcessStartInfo psi, string path, IReadOnlyList<string> args, bool asAdmin)
+    internal static void ConfigureExeStart(ProcessStartInfo psi, string path, IReadOnlyList<string> args, bool asAdmin, OSType os)
     {
         // app protocol: the whole URI is the FileName; never elevated
         if (path.EndsWith(':'))
@@ -302,7 +313,7 @@ public partial class BHelper
         }
 
         // elevated launch via each platform's native admin prompt
-        switch (BHelper.OS)
+        switch (os)
         {
             case OSType.Mac:
                 // `do shell script` runs one /bin/sh string; single-quote each token
@@ -391,49 +402,47 @@ public partial class BHelper
     /// <summary>
     /// Returns <c>true</c> if another instance of this app (besides the current process) is running.
     /// </summary>
-    public static bool HasOtherInstances()
+    public static bool HasOtherInstances() => VisitOtherInstances(null);
+
+
+    /// <summary>
+    /// Terminates all other running instances of this app, keeping the current process alive.
+    /// </summary>
+    public static void CloseOtherInstances() => VisitOtherInstances(static process => process.Kill());
+
+
+    /// <summary>
+    /// Finds running instances by the current executable name.
+    /// </summary>
+    private static bool VisitOtherInstances(Action<Process>? visit)
     {
         try
         {
             using var current = Process.GetCurrentProcess();
-            var procs = Process.GetProcessesByName(current.ProcessName);
-
-            var hasOther = false;
-            foreach (var proc in procs)
-            {
-                try
-                {
-                    if (proc.Id != current.Id) hasOther = true;
-                }
-                catch { }
-                finally { proc.Dispose(); }
-            }
-
-            return hasOther;
+            return VisitOtherInstances(Process.GetProcessesByName(current.ProcessName), current.Id, visit);
         }
         catch { return false; }
     }
 
 
     /// <summary>
-    /// Terminates all other running instances of this app, keeping the current process alive.
+    /// Visits other processes and releases every handle, even when a process exits during enumeration.
     /// </summary>
-    public static void CloseOtherInstances()
+    internal static bool VisitOtherInstances(IEnumerable<Process> processes, int currentId, Action<Process>? visit)
     {
-        try
+        var found = false;
+        foreach (var process in processes)
         {
-            using var current = Process.GetCurrentProcess();
-            foreach (var proc in Process.GetProcessesByName(current.ProcessName))
+            try
             {
-                try
-                {
-                    if (proc.Id != current.Id) proc.Kill();
-                }
-                catch { }
-                finally { proc.Dispose(); }
+                if (process.Id == currentId) continue;
+                found = true;
+                visit?.Invoke(process);
             }
+            catch { }
+            finally { process.Dispose(); }
         }
-        catch { }
+        return found;
     }
 
 
@@ -447,13 +456,20 @@ public partial class BHelper
     /// </param>
     public static void RestartApp(bool suppressQuickSetup = false)
     {
-        // release the single-instance lock; otherwise the new instance would just forward to this
-        // (exiting) one and quit, leaving no window
-        Core.AppInstance.Dispose();
+        RestartApp(suppressQuickSetup, Core.AppInstance.Dispose,
+            static (path, args) => _ = RunExeAsync(path, args), static () => ExitApp(false));
+    }
 
-        IReadOnlyList<string> args = suppressQuickSetup ? [AppCmds.NO_QUICK_SETUP] : [];
-        _ = RunExeAsync(AppRelaunchPath, args);
-        ExitApp(false);
+
+    /// <summary>
+    /// Releases the single-instance lock before relaunch so the replacement can take ownership.
+    /// </summary>
+    internal static void RestartApp(bool suppressQuickSetup, Action releaseInstance,
+        Action<string, IReadOnlyList<string>> launch, Action shutdown)
+    {
+        releaseInstance();
+        launch(AppRelaunchPath, suppressQuickSetup ? [AppCmds.NO_QUICK_SETUP] : []);
+        shutdown();
     }
 
 

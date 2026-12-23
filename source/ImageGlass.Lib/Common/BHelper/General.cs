@@ -212,13 +212,19 @@ public partial class BHelper
     /// <summary>
     /// Returns exception details including environment info.
     /// </summary>
-    public static string GetExceptionDetails(Exception ex)
+    public static string GetExceptionDetails(Exception ex) => FormatExceptionDetails(ex, Core.BuildInfo.FullVersion);
+
+
+    /// <summary>
+    /// Formats a crash report with the original exception and runtime details.
+    /// </summary>
+    internal static string FormatExceptionDetails(Exception ex, string fullVersion)
     {
         // get system info
         var osArch = Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit";
 
         var details = $"""
-            Version: {BHelper.AppDisplayName} v{Core.BuildInfo.FullVersion}
+            Version: {BHelper.AppDisplayName} v{fullVersion}
             Magick.NET: {MagickNET.Version}
             Runtime: .NET {Environment.Version}
             OS: {OS} {Environment.OSVersion.VersionString} {osArch}
@@ -239,12 +245,19 @@ public partial class BHelper
     /// Returns debug info and error details for in-app message.
     /// </summary>
     public static (string DebugInfo, string Details) GetInAppError(Exception ex)
+        => FormatInAppError(ex, Core.BuildInfo.FullVersion);
+
+
+    /// <summary>
+    /// Separates the environment summary from the in-app error message.
+    /// </summary>
+    internal static (string DebugInfo, string Details) FormatInAppError(Exception ex, string fullVersion)
     {
         // get system info
         var osArch = Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit";
 
         var debugInfo = $"""
-            {BHelper.AppDisplayName} {Core.BuildInfo.FullVersion}
+            {BHelper.AppDisplayName} {fullVersion}
             {MagickNET.Version}
             {OS} {osArch} {Environment.OSVersion.Version}, .NET {Environment.Version}
             """;
