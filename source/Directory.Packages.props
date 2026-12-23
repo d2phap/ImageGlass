@@ -11,6 +11,7 @@
     <PackageVersion Include="Avalonia" Version="12.2.2" />
     <PackageVersion Include="Avalonia.Controls.ColorPicker" Version="12.2.2" />
     <PackageVersion Include="Avalonia.HarfBuzz" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Headless" Version="12.2.2" />
     <PackageVersion Include="Avalonia.Skia" Version="12.2.2" />
     <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <PackageVersion Include="Avalonia.Desktop" Version="12.2.2" />
