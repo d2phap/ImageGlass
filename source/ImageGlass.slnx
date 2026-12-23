@@ -14,6 +14,10 @@
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Platform Solution="*|x64" Project="x64" />
     </Project>
+    <Project Path="tests/ImageGlass.Win32.Tests/ImageGlass.Win32.Tests.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
   </Folder>
   <Project Path="ImageGlass.Lib/ImageGlass.Lib.csproj">
     <Platform Solution="*|ARM64" Project="ARM64" />

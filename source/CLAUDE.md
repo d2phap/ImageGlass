@@ -315,6 +315,7 @@ dotnet run --project ImageGlass.Win32 -- [image_path] [additional_args]
 ### Testing
 - Keep test projects under `source/tests/`, with test files mirroring the library folders.
 - From the repository root, run `dotnet test source/tests/ImageGlass.Lib.Tests -p:Platform=x64` (or `-p:Platform=ARM64` on ARM64).
+- On Windows, also run `dotnet test source/tests/ImageGlass.Win32.Tests -p:Platform=x64` with the matching platform. The file search tests use Windows logical sorting and simulated shell views without opening Explorer.
 - Manual testing via `dotnet run`
 - Test command-line parsing with sample images
 - Profile memory usage with large images and GIF animations
