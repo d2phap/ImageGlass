@@ -25,6 +25,7 @@ using ImageGlass.Common.ServiceProviders;
 using ImageGlass.Common.Types;
 using ImageGlass.UI.Windowing;
 using Microsoft.VisualBasic.FileIO;
+using Microsoft.Win32;
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -43,6 +44,9 @@ public class Win32ShellProvider : PhDisposable, IShellProvider
     private static string _foregroundShellPath = string.Empty;
 
     private static string Win32SearchFileExtension => ".search-ms";
+
+    internal static string ExplorerPath => Path.GetFullPath("explorer.exe",
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows));
 
     private const int DELETE_RETRY_TIMEOUT_MS = 1000;
     private const int DELETE_RETRY_INTERVAL_MS = 50;
@@ -144,6 +148,20 @@ public class Win32ShellProvider : PhDisposable, IShellProvider
 
 
     /// <summary>
+    /// Looks up App Paths without invoking the shell's current-directory search.
+    /// </summary>
+    public string? GetRegisteredAppPath(string fileName)
+    {
+        var key = $@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{fileName}";
+        using var user = Registry.CurrentUser.OpenSubKey(key);
+        if (user?.GetValue(null) is string path) return path.Trim('"');
+
+        using var machine = Registry.LocalMachine.OpenSubKey(key);
+        return (machine?.GetValue(null) as string)?.Trim('"');
+    }
+
+
+    /// <summary>
     /// <inheritdoc/>
     /// </summary>
     public void OpenFilePath(string? filePath)
@@ -156,7 +174,7 @@ public class Win32ShellProvider : PhDisposable, IShellProvider
         }
         catch
         {
-            using var proc = Process.Start("explorer.exe", $"/select,\"{filePath}\"");
+            using var proc = Process.Start(ExplorerPath, $"/select,\"{filePath}\"");
         }
     }
 
@@ -176,7 +194,7 @@ public class Win32ShellProvider : PhDisposable, IShellProvider
 
         try
         {
-            using var proc = Process.Start("explorer.exe", $"\"{dirPath}\"");
+            using var proc = Process.Start(ExplorerPath, $"\"{dirPath}\"");
         }
         catch { }
     }
@@ -211,15 +229,22 @@ public class Win32ShellProvider : PhDisposable, IShellProvider
     /// </summary>
     public void ShowOpenWith(string filePath)
     {
-        // Uses the system shell32.dll 'OpenAs_RunDLL' entry point
-        var args = $"shell32.dll,OpenAs_RunDLL {GetActualPath(filePath)}";
+        using var proc = Process.Start(CreateOpenWithStartInfo(GetActualPath(filePath)));
+    }
 
-        _ = Process.Start(new ProcessStartInfo
+
+    /// <summary>
+    /// Pins both the Open With launcher and its DLL to the system directory.
+    /// </summary>
+    internal static ProcessStartInfo CreateOpenWithStartInfo(string filePath)
+    {
+        var shell = Path.GetFullPath("shell32.dll", Environment.SystemDirectory);
+        return new ProcessStartInfo
         {
-            FileName = "rundll32.exe",
-            Arguments = args,
+            FileName = Path.GetFullPath("rundll32.exe", Environment.SystemDirectory),
+            Arguments = $"\"{shell}\",OpenAs_RunDLL {filePath}",
             UseShellExecute = true,
-        });
+        };
     }
 
 
@@ -261,6 +286,15 @@ public class Win32ShellProvider : PhDisposable, IShellProvider
 
 
     /// <summary>
+    /// Resolves the Windows 11 Paint alias or the classic system executable.
+    /// </summary>
+    internal static string GetPaintPath() => BHelper.IsWindows10
+        ? Path.GetFullPath("mspaint.exe", Environment.SystemDirectory)
+        : Path.GetFullPath(@"Microsoft\WindowsApps\mspaint.exe",
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+
+    /// <summary>
     /// <inheritdoc/>
     /// </summary>
     public async Task OpenDefaultEditingAppAsync(string filePath, Action? callbackFn = null)
@@ -268,11 +302,9 @@ public class Win32ShellProvider : PhDisposable, IShellProvider
         filePath = GetActualPath(filePath);
 
         #region Windows 11
-        if (Environment.OSVersion.Version.Major == 10
-            && Environment.OSVersion.Version.Build >= 22000)
+        if (!BHelper.IsWindows10)
         {
-            var mspaint11 = @"%LocalAppData%\Microsoft\WindowsApps\mspaint.exe";
-            var mspaint11Path = BHelper.ResolvePath(mspaint11);
+            var mspaint11Path = GetPaintPath();
 
             if (!File.Exists(mspaint11Path))
             {
@@ -313,7 +345,8 @@ public class Win32ShellProvider : PhDisposable, IShellProvider
         var win32ErrorMsg = string.Empty;
 
         using var p10 = new Process();
-        p10.StartInfo.FileName = $"\"{filePath}\"";
+        p10.StartInfo.FileName = filePath;
+        p10.StartInfo.UseShellExecute = true;
         p10.StartInfo.Verb = "edit";
 
         // first try: launch the associated app for editing
@@ -334,7 +367,7 @@ public class Win32ShellProvider : PhDisposable, IShellProvider
 
         // second try: use MS Paint to edit the file
         using var p = new Process();
-        p.StartInfo.FileName = BHelper.ResolvePath("mspaint.exe");
+        p.StartInfo.FileName = GetPaintPath();
         p.StartInfo.Arguments = $"\"{filePath}\"";
         p.StartInfo.UseShellExecute = true;
 

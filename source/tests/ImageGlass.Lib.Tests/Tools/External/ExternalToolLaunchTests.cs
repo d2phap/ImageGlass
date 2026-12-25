@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using ImageGlass.Tools;
+using System;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -62,6 +63,27 @@ public class ExternalToolLaunchTests
 
         Assert.False(result.Success);
         Assert.Null(result.Error);
+        Assert.False(manager.IsRunning(tool.ToolId));
+    }
+
+
+    /// <summary>
+    /// Both launch modes report missing commands as failures before waiting for a pipe.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TryLaunchAsync_MissingCommandFails(bool integrated)
+    {
+        var name = $"ig-missing-{Guid.NewGuid():N}";
+        var tool = new ExternalTool { ToolId = "ext.viewer", IsIntegrated = integrated, Executable = name };
+        using var manager = new ToolProcessManager();
+        var proxy = new ExternalToolProxy(tool, manager);
+
+        var result = await proxy.TryLaunchAsync(new ToolExecutionContext { Window = null! });
+
+        Assert.False(result.Success);
+        Assert.Contains(name, result.Error);
         Assert.False(manager.IsRunning(tool.ToolId));
     }
 

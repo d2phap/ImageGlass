@@ -123,7 +123,7 @@ internal sealed class ExternalToolProxy : ITool
             info.PipeHandler.SendEvent(MessageTypes.INIT, new ToolInitPayload
             {
                 ToolId = ToolId,
-                DataDirectory = Path.GetDirectoryName(BHelper.ResolvePath(_tool.Executable)) ?? string.Empty,
+                DataDirectory = info.DataDirectory,
                 PipeName = info.PipeName,
                 ThemeInfo = new ThemeInfo
                 {
@@ -148,12 +148,11 @@ internal sealed class ExternalToolProxy : ITool
     /// </summary>
     private ToolLaunchResult TryLaunchDetached(ToolExecutionContext context)
     {
-        // Resolve %VAR% tokens, quotes, and .lnk targets so a portable/relative path works.
-        var exe = BHelper.ResolvePath(_tool.Executable).Trim();
-        var filePath = Core.Photos?.Current?.FilePath ?? string.Empty;
-
         try
         {
+            var exe = BHelper.ResolveExecutablePath(_tool.Executable).Trim();
+            var filePath = Core.Photos?.Current?.FilePath ?? string.Empty;
+
             // App protocol (e.g. "ms-settings:"): the OS shell must resolve the scheme, so it
             // can't use ArgumentList. Reuse the canonical launcher, which builds the URI as
             // Executable + arguments and shell-executes it.

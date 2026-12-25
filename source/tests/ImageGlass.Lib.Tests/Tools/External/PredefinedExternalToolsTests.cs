@@ -17,10 +17,12 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using Avalonia.Input;
+using ImageGlass.Common;
 using ImageGlass.Tools;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using Xunit;
 
 namespace ImageGlass.Lib.Tests.Tools.External;
@@ -48,6 +50,27 @@ public class PredefinedExternalToolsTests
         var arguments = OperatingSystem.IsLinux() ? "run io.github.d2phap.exifglass <file>" : "<file>";
         Assert.Equal(executable, tool.Executable);
         Assert.Equal(arguments, tool.Arguments);
+    }
+
+
+    /// <summary>
+    /// Saving settings preserves the command and shortcut independently of the installation path.
+    /// </summary>
+    [Fact]
+    public void Config_RoundTripsExifGlassRegistration()
+    {
+        var original = PredefinedExternalTools.Find(PredefinedExternalTools.EXIFGLASS_ID);
+        Assert.NotNull(original);
+        var config = new Config { Tools = [original] };
+        var type = new ConfigJsonContext(BHelper.CreateJsonOptions()).Config;
+        var saved = JsonSerializer.SerializeToElement(config, type);
+        var restored = Assert.Single(saved.Deserialize(type)!.Tools);
+
+        Assert.Equal(original.ToolId, restored.ToolId);
+        Assert.Equal(original.Executable, restored.Executable);
+        Assert.Equal(original.Arguments, restored.Arguments);
+        Assert.True(restored.IsIntegrated);
+        Assert.Equal(Key.X, Assert.Single(restored.Hotkeys).Key);
     }
 
 

@@ -64,6 +64,12 @@ public interface IShellProvider : IDisposable
 
 
     /// <summary>
+    /// Gets the path registered with the shell for an executable name.
+    /// </summary>
+    string? GetRegisteredAppPath(string fileName) => null;
+
+
+    /// <summary>
     /// Opens file explorer and selects the file.
     /// </summary>
     void OpenFilePath(string? filePath);

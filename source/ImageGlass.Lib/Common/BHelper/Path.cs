@@ -526,6 +526,90 @@ public partial class BHelper
 
 
     /// <summary>
+    /// Resolves a configured command without searching the photo's directory on Windows.
+    /// </summary>
+    internal static string ResolveExecutablePath(string executable, bool useShellExecute = false)
+    {
+        if (!OperatingSystem.IsWindows()) return ResolvePath(executable);
+
+        var path = executable.Trim().Trim('"');
+
+        // Preserve literal %VAR% in existing absolute filenames.
+        var isExistingFile = Path.IsPathFullyQualified(path) && File.Exists(path);
+        if (!isExistingFile)
+        {
+            path = Environment.ExpandEnvironmentVariables(path);
+        }
+
+        if (path.EndsWith(':') && path.Length > 2 && Uri.CheckSchemeName(path[..^1])) return path;
+        if (useShellExecute && Uri.TryCreate(path, UriKind.Absolute, out var uri) && !uri.IsFile) return path;
+
+        if (Path.GetFileName(path) == path)
+        {
+            // Windows can resolve a bare name beside the open photo.
+            var searchPath = Environment.GetEnvironmentVariable("PATH") ?? "";
+            path = FindWindowsCommand(path, searchPath, Environment.CurrentDirectory, AppContext.BaseDirectory,
+                useShellExecute ? static name => Core.ShellProvider?.GetRegisteredAppPath(name) : null);
+        }
+        else
+        {
+            // Portable installs keep tool paths relative to the ImageGlass folder.
+            path = Path.GetFullPath(path, AppContext.BaseDirectory);
+        }
+
+        if (path.EndsWith(Win32ShortcutExtension, StringComparison.OrdinalIgnoreCase))
+        {
+            var target = ResolveShortcut(path);
+            if (target is null || !Path.IsPathFullyQualified(target)) throw new FileNotFoundException(path);
+            return target;
+        }
+
+        return path;
+    }
+
+
+    /// <summary>
+    /// Searches absolute PATH entries and, for shell launches, registered application paths.
+    /// </summary>
+    internal static string FindWindowsCommand(string name, string searchPath, string currentDir, string appDir,
+        Func<string, string?>? getRegisteredApp = null)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new FileNotFoundException(name);
+
+        // Win32 can strip trailing dots and spaces when opening a file.
+        if (name.EndsWith('.') || name.EndsWith(' ')) throw new FileNotFoundException(name);
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) throw new FileNotFoundException(name);
+
+        var fileName = Path.HasExtension(name) ? name : name + ".exe";
+        currentDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(currentDir));
+        appDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(appDir));
+
+        // PATH must not reintroduce the working directory or the ImageGlass folder.
+        var entries = searchPath.Split(Path.PathSeparator,
+            StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        foreach (var entry in entries)
+        {
+            var dir = entry.Trim('"');
+            if (!Path.IsPathFullyQualified(dir)) continue;
+
+            dir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
+            if (dir.Equals(currentDir, StringComparison.OrdinalIgnoreCase)) continue;
+            if (dir.Equals(appDir, StringComparison.OrdinalIgnoreCase)) continue;
+
+            var candidate = Path.Combine(dir, fileName);
+            if (File.Exists(candidate)) return candidate;
+        }
+
+        // Editors can register with the shell through App Paths without a PATH entry.
+        var registered = getRegisteredApp?.Invoke(fileName);
+        if (registered is not null && Path.IsPathFullyQualified(registered) && File.Exists(registered))
+            return registered;
+
+        throw new FileNotFoundException($"Executable not found: {name}", name);
+    }
+
+
+    /// <summary>
     /// Resolves a relative/protocol/link path to absolute path,
     /// including <c>.app</c> bundle on macOS.
     /// </summary>

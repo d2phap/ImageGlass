@@ -1858,8 +1858,7 @@ public partial class AppAPIProvider
         {
             try
             {
-                // resolve %VAR% tokens, quotes and shortcuts the same way as external tools
-                var exe = BHelper.ResolvePath(app.Executable);
+                var exe = BHelper.ResolveExecutablePath(app.Executable, useShellExecute: true);
                 var args = BHelper.BuildExeArgList(exe, app.Argument,
                     BHelper.GetRealPlatformPath(filePath));
 
@@ -1868,6 +1867,15 @@ public partial class AppAPIProvider
                 {
                     RunActionAfterEditing__();
                 }
+            }
+            catch (FileNotFoundException)
+            {
+                _ = await ModalWindow.ShowErrorAsync(App.MainWindow, new ModalWindowOptions
+                {
+                    Title = Core.Lang[LangId.Menu_MnuEdit, app.AppName],
+                    Heading = Core.Lang[LangId.Menu_MnuEdit_AppNotFound],
+                    Description = app.Executable,
+                });
             }
             catch { }
         }

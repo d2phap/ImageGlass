@@ -389,14 +389,23 @@ public partial class AppAPIProvider
         // try to run with Shell (but NOT if locked - locked means invisible)
         else if (acResults.ExitCode == ActionExitCode.ApiNotFound)
         {
-            var args = string.Join(string.Empty, acArgs) ?? string.Empty;
-            var exeInfo = BHelper.BuildExeArgList(ac.Executable, args, Core.Photos.CurrentFilePath);
-
-            var exeCode = await BHelper.RunExeCmd(exeInfo.Executable, exeInfo.Args, false);
-            if (exeCode != IgExitCode.Done)
+            try
             {
-                var errorMsg = Core.Lang[LangId._UserAction_Win32ExeError, ac.Executable];
-                error = new Win32Exception(errorMsg);
+                var exe = OperatingSystem.IsWindows()
+                    ? BHelper.ResolveExecutablePath(ac.Executable, useShellExecute: true)
+                    : ac.Executable;
+                var exeInfo = BHelper.BuildExeArgList(exe, acArgs, Core.Photos.CurrentFilePath);
+
+                var exeCode = await BHelper.RunExeCmd(exeInfo.Executable, exeInfo.Args, false);
+                if (exeCode != IgExitCode.Done)
+                {
+                    var errorMsg = Core.Lang[LangId._UserAction_Win32ExeError, ac.Executable];
+                    error = new Win32Exception(errorMsg);
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex;
             }
         }
 

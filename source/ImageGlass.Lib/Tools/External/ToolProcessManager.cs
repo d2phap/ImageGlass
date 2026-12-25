@@ -46,6 +46,11 @@ internal sealed class ToolProcessInfo
     public required Process Process { get; init; }
 
     /// <summary>
+    /// Gets the tool's directory before any host launcher wraps the command.
+    /// </summary>
+    public required string DataDirectory { get; init; }
+
+    /// <summary>
     /// Gets the named-pipe server stream used for host-tool IPC.
     /// </summary>
     public required NamedPipeServerStream PipeServer { get; init; }
@@ -89,14 +94,13 @@ public sealed class ToolProcessManager : PhDisposable
             pipeName, PipeDirection.InOut, 1,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
-        // Expand %VAR% tokens so a portable/relative executable path works cross-platform.
-        var exe = BHelper.ResolvePath(tool.Executable);
-        var workingDir = Path.GetDirectoryName(exe) ?? string.Empty;
-
         // Launch the tool process with the generated pipe name in its arguments.
         Process? process;
+        string workingDir;
         try
         {
+            var exe = BHelper.ResolveExecutablePath(tool.Executable);
+            workingDir = Path.GetDirectoryName(exe) ?? string.Empty;
             var filePath = Core.Photos?.Current?.FilePath ?? string.Empty;
             var psi = new ProcessStartInfo
             {
@@ -164,6 +168,7 @@ public sealed class ToolProcessManager : PhDisposable
         {
             Tool = tool,
             Process = process,
+            DataDirectory = workingDir,
             PipeServer = pipeServer,
             PipeName = pipeName,
             PipeHandler = pipeHandler,

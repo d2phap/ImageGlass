@@ -211,6 +211,99 @@ public sealed partial class PathTests : IDisposable
 
 
     /// <summary>
+    /// A bare command may only resolve through a separate, absolute PATH directory.
+    /// </summary>
+    [Theory]
+    [InlineData("exifglass")]
+    [InlineData("exifglass.exe")]
+    public void FindWindowsCommand_SkipsImplicitAndRelativeLocations(string name)
+    {
+        var current = Path.GetDirectoryName(AddFile("photos/exifglass.exe"))!;
+        var app = Path.GetDirectoryName(AddFile("app/exifglass.exe"))!;
+        var expected = AddFile("program files/exifglass.exe");
+        var paths = string.Join(Path.PathSeparator, "", ".", "photos", Path.Combine(current, "."), app + Path.DirectorySeparatorChar);
+
+        Assert.Throws<FileNotFoundException>(() => BHelper.FindWindowsCommand(name, paths, current, app));
+        paths += $"{Path.PathSeparator}\"{Path.GetDirectoryName(expected)}\"";
+        Assert.Equal(expected, BHelper.FindWindowsCommand(name, paths, current, app));
+    }
+
+
+    /// <summary>
+    /// Shell registrations must point to existing absolute paths.
+    /// </summary>
+    [Fact]
+    public void FindWindowsCommand_OnlyAcceptsInstalledEditors()
+    {
+        var editor = AddFile("apps/editor.exe");
+        var root = _root.FullName;
+        Assert.Equal(editor, BHelper.FindWindowsCommand("editor", "", root, root,
+            name => name == "editor.exe" ? editor : null));
+        Assert.Throws<FileNotFoundException>(() =>
+            BHelper.FindWindowsCommand("editor", "", root, root, _ => "editor.exe"));
+        Assert.Throws<FileNotFoundException>(() =>
+            BHelper.FindWindowsCommand("editor", "", root, root, _ => Path.Combine(root, "missing.exe")));
+    }
+
+
+    /// <summary>
+    /// The command lookup accepts a filename only, even when a relative target exists.
+    /// </summary>
+    [Theory]
+    [InlineData("../viewer.exe")]
+    [InlineData("viewer.")]
+    [InlineData("viewer ")]
+    public void FindWindowsCommand_RejectsAmbiguousNames(string name)
+    {
+        var viewer = AddFile("viewer.exe");
+        var bin = _root.CreateSubdirectory("bin").FullName;
+        Assert.Throws<FileNotFoundException>(() =>
+            BHelper.FindWindowsCommand(name, bin, _root.FullName, _root.FullName, _ => viewer));
+    }
+
+
+    /// <summary>
+    /// Editing apps can use an environment variable as the root of a quoted or unquoted path.
+    /// </summary>
+    [Theory]
+    [InlineData(@"%APPDATA%\app\app.exe")]
+    [InlineData(@"""%APPDATA%\app\app.exe""")]
+    public void ResolveExecutablePath_ExpandsEditingAppPath(string executable)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var expected = Path.Combine(Environment.GetEnvironmentVariable("APPDATA")!, "app", "app.exe");
+        var resolved = BHelper.ResolveExecutablePath(executable, useShellExecute: true);
+        var command = BHelper.BuildExeArgList(resolved, "<file>", @"C:\My Photos\photo.png");
+        Assert.Equal(expected, command.Executable);
+        Assert.Equal(@"C:\My Photos\photo.png", Assert.Single(command.Args));
+    }
+
+
+    /// <summary>
+    /// Explicit tool locations and app protocols do not depend on command lookup.
+    /// </summary>
+    [Fact]
+    public void ResolveExecutablePath_PreservesConfiguredLocations()
+    {
+        var path = AddFile("tools/exifglass.exe");
+        Assert.Equal(path, BHelper.ResolveExecutablePath($"\"{path}\""));
+        Assert.Equal("ms-settings:", BHelper.ResolveExecutablePath("ms-settings:"));
+
+        if (!OperatingSystem.IsWindows()) return;
+        Assert.Equal(Path.Combine(AppContext.BaseDirectory, "tools", "editor.exe"),
+            BHelper.ResolveExecutablePath(@"tools\editor.exe"));
+        Assert.Equal(Path.Combine(Environment.GetEnvironmentVariable("TEMP")!, "editor.exe"),
+            BHelper.ResolveExecutablePath(@"%TEMP%\editor.exe"));
+        Assert.Equal("ms-settings:display", BHelper.ResolveExecutablePath("ms-settings:display", useShellExecute: true));
+        const string url = "https://example.org/album";
+        Assert.Equal(url, BHelper.ResolveExecutablePath(url, useShellExecute: true));
+        Assert.Throws<FileNotFoundException>(() =>
+            BHelper.ResolveExecutablePath($"ig-unknown-{Guid.NewGuid():N}", useShellExecute: true));
+    }
+
+
+    /// <summary>
     /// Existing literal names take priority over environment-variable expansion.
     /// </summary>
     [Fact]
