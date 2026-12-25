@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using ImageGlass.Common;
 using ImageGlass.Common.Extensions;
+using ImageGlass.Common.Localization;
 using ImageGlass.Common.Photoing;
 using ImageGlass.UI.Viewer;
 using ImageGlass.UI.Windowing;
@@ -46,18 +47,44 @@ public sealed class ImageResizerTool : ITool
 
         try
         {
-            // get current bitmap
+            // Use the displayed frame and its edits for both the size check and the pixel copy.
             using var shownState = Viewer.CaptureImageState();
-            using var srcBmp = shownState?.CopyPixels();
-            if (srcBmp.IsDisposed()) return;
+            if (shownState is null) return;
 
-            // show resizer window
+            var image = shownState.Image;
+            if (image.IsDisposed()) return;
+
+            // Even a downscale needs the full source in a single BGRA buffer for Magick.
+            if (!SkiaCodec.CanResize(image.Width, image.Height))
+            {
+                await ModalWindow.ShowErrorAsync(context.Window, new ModalWindowOptions
+                {
+                    Title = Core.Lang[LangId.Menu_MnuResizeTool],
+                    Heading = Core.Lang[LangId.Tool_Resizer_Errors_SourceTooLarge, image.Width, image.Height],
+                });
+                return;
+            }
+
+            using var srcBmp = shownState.CopyPixels();
+            if (srcBmp.IsDisposed())
+            {
+                await ModalWindow.ShowErrorAsync(context.Window, new ModalWindowOptions
+                {
+                    Title = Core.Lang[LangId.Menu_MnuResizeTool],
+                    Heading = Core.Lang[LangId.Tool_Resizer_Errors_ResizeFailed],
+                });
+                return;
+            }
+
             var resizerWindow = new ImageResizerWindow(srcBmp);
             var result = await resizerWindow.ShowAsync(context.Window);
 
-            // load the output image
+            // Cancel can close the window before the worker releases the source pixels.
+            await resizerWindow.ResizeTask;
+
             if (result == DialogExitCode.OK && !resizerWindow.OutputBitmap.IsDisposed())
             {
+                // Keep the result in memory so the original file stays unchanged until the user saves.
                 var photo = new Photo(resizerWindow.OutputBitmap);
                 await Core.LoadClipboardPhotoAsync(photo);
             }

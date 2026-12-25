@@ -17,7 +17,10 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using Avalonia;
+using ImageGlass.Common.Localization;
+using ImageGlass.Common.Photoing;
 using ImageGlass.Tools;
+using System;
 using Xunit;
 
 namespace ImageGlass.Lib.Tests.Tools.Builtins.ImageResizer;
@@ -25,6 +28,22 @@ namespace ImageGlass.Lib.Tests.Tools.Builtins.ImageResizer;
 
 public class ImageResizerTests
 {
+    /// <summary>
+    /// The source must fit before any output size or resampling method is chosen.
+    /// </summary>
+    [Fact]
+    public void ResizeSource_RejectsOversizedImagesWithTheirDimensions()
+    {
+        Assert.True(SkiaCodec.CanResize(Array.MaxLength / 4, 1));
+        Assert.False(SkiaCodec.CanResize(Array.MaxLength / 4 + 1, 1));
+        Assert.False(SkiaCodec.CanResize(32768, 32769));
+        Assert.True(SkiaCodec.CanResize(24000, 10000));
+
+        var message = new Lang()[LangId.Tool_Resizer_Errors_SourceTooLarge, 32768, 32769];
+        Assert.Contains($"{32768:N0} × {32769:N0}", message);
+    }
+
+
     /// <summary>
     /// Unit changes respect the input minimum and the precision of each unit.
     /// </summary>

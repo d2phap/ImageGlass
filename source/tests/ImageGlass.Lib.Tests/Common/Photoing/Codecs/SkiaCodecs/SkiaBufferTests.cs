@@ -104,6 +104,79 @@ public class SkiaBufferTests
 
 
     /// <summary>
+    /// A valid grayscale decode can exceed the managed array limit after expansion to BGRA.
+    /// </summary>
+    [Theory]
+    [InlineData(32768, 32767)]
+    [InlineData(32768, 32768)]
+    [InlineData(32768, 32769)]
+    [InlineData(536870911, 1)]
+    public void MagickBuffer_RejectsOversizedConversions(int width, int height)
+    {
+        var gray = new SKImageInfo(width, height, SKColorType.Gray8);
+        Assert.True(SkiaCodec.FitsInPixelBuffer(gray));
+        Assert.False(SkiaCodec.FitsInPixelBuffer(gray.WithColorType(SKColorType.Bgra8888), Array.MaxLength));
+    }
+
+
+    /// <summary>
+    /// Invalid dimensions and arithmetic overflow cannot produce a usable buffer.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    [InlineData(-1, -1)]
+    [InlineData(int.MaxValue, int.MaxValue)]
+    public void FitsInPixelBuffer_RejectsInvalidSizes(int width, int height)
+    {
+        var info = new SKImageInfo(width, height, SKColorType.Bgra8888);
+        Assert.False(SkiaCodec.FitsInPixelBuffer(info, Array.MaxLength));
+    }
+
+
+    /// <summary>
+    /// A picture-backed image exercises resize and save without allocating the source raster.
+    /// </summary>
+    [Fact]
+    public async Task ToMagick_OversizedImageFailsBeforeReadingPixels()
+    {
+        using var files = new PhotoTestFiles();
+        using var recorder = new SKPictureRecorder();
+        recorder.BeginRecording(new SKRect(0, 0, 32768, 32769));
+        using var picture = recorder.EndRecording();
+        using var image = SKImage.FromPicture(picture, new SKSizeI(32768, 32769));
+        Assert.NotNull(image);
+        Assert.Null(SkiaCodec.ToMagick(image));
+        var token = TestContext.Current.CancellationToken;
+        Assert.Null(await SkiaCodec.ResizeAsync(image, 0.5, token: token));
+
+        var path = files.FileName("saved.png");
+        File.WriteAllText(path, "original");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SkiaCodec.SaveAsync(image, path, token: token));
+        using var adapter = new MagickCodecAdapter();
+        var result = await adapter.EncodeAsync(new() { Source = image, DestFilePath = path }, token);
+        Assert.False(result.Succeeded);
+        Assert.Contains("32768x32769", result.Error);
+        Assert.Equal("original", File.ReadAllText(path));
+    }
+
+
+    /// <summary>
+    /// Grayscale sources within the BGRA limit remain resizable.
+    /// </summary>
+    [Fact]
+    public async Task ResizeAsync_ConvertsGrayPixels()
+    {
+        using var bitmap = new SKBitmap(64, 64, SKColorType.Gray8, SKAlphaType.Opaque);
+        bitmap.Erase(SKColors.White);
+        using var resized = await SkiaCodec.ResizeAsync(bitmap, 32, 32, token: TestContext.Current.CancellationToken);
+        Assert.NotNull(resized);
+        Assert.Equal((32, 32), (resized.Width, resized.Height));
+        Assert.Equal(SKColors.White, resized.GetPixel(0, 0));
+    }
+
+
+    /// <summary>
     /// Native input rows may contain padding and must be copied before the caller releases the buffer.
     /// </summary>
     [Theory]

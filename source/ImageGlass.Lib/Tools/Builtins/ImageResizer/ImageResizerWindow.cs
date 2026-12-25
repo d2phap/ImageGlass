@@ -22,7 +22,6 @@ using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ImageGlass.Common;
 using ImageGlass.Common.Localization;
@@ -46,7 +45,7 @@ public partial class ImageResizerWindow : ModalWindow
     private Size _outputSize;
 
     private bool _suppressEvents;
-    private CancellationTokenSource _cancel = new();
+    private readonly CancellationTokenSource _cancel = new();
 
     private RadioButton _radPixels = null!;
     private RadioButton _radPercentage = null!;
@@ -70,6 +69,7 @@ public partial class ImageResizerWindow : ModalWindow
     /// </summary>
     public SKBitmap? OutputBitmap { get; private set; }
 
+    internal Task ResizeTask { get; private set; } = Task.CompletedTask;
 
 
     public ImageResizerWindow(SKBitmap srcBmp)
@@ -130,25 +130,15 @@ public partial class ImageResizerWindow : ModalWindow
         // Enter submits without going through the disabled OK button
         if (!_btn1.IsEnabled) return;
 
-        _ = RunAsync();
+        ResizeTask = RunAsync();
     }
 
 
-    protected override void OnDialogCancelled(DialogEventArgs e)
+    protected override void OnClosed(EventArgs e)
     {
-        _cancel?.Cancel();
-        _cancel?.Dispose();
-
-        base.OnDialogCancelled(e);
-    }
-
-
-    protected override void OnDialogAborted()
-    {
-        _cancel?.Cancel();
-        _cancel?.Dispose();
-
-        base.OnDialogAborted();
+        _cancel.Cancel();
+        _cancel.Dispose();
+        base.OnClosed(e);
     }
 
     #endregion // Override Methods
@@ -526,49 +516,52 @@ public partial class ImageResizerWindow : ModalWindow
     }
 
 
+    /// <summary>
+    /// Disables the inputs until the resize finishes or the user can retry.
+    /// </summary>
+    private void SetResizing(bool busy)
+    {
+        _btn1.IsEnabled = !busy;
+        IsButton1Visible = !busy;
+        IsProgressVisible = busy;
+        _radPixels.IsEnabled = !busy;
+        _radPercentage.IsEnabled = !busy;
+        _numWidth.IsEnabled = !busy;
+        _numHeight.IsEnabled = !busy;
+        _chkKeepRatio.IsEnabled = !busy;
+        _cmbResample.IsEnabled = !busy;
+    }
+
+
+    /// <summary>
+    /// Closes the dialog only when a resized bitmap is ready.
+    /// </summary>
     private async Task RunAsync()
     {
-        _btn1.IsEnabled = false;
-        IsButton1Visible = false;
-        IsButton2Visible = true;
-        Button2Text = Core.Lang[LangId._Cancel];
+        var token = _cancel.Token;
+        SetResizing(true);
+        _lblSizeError.IsVisible = false;
+        var resample = (ImageResamplingMethod)_cmbResample.SelectedIndex;
+        var output = await SkiaCodec.ResizeAsync(_srcBmp,
+            (int)_outputSize.Width, (int)_outputSize.Height, resample, token);
 
-        // show progress bar
-        IsProgressVisible = true;
-        IsProgressIndeterminate = true;
-        ProgressValue = 0;
-
-        // disable UI
-        _radPixels.IsEnabled = false;
-        _radPercentage.IsEnabled = false;
-        _numWidth.IsEnabled = false;
-        _numHeight.IsEnabled = false;
-        _chkKeepRatio.IsEnabled = false;
-        _cmbResample.IsEnabled = false;
-
-
-        _ = Task.Factory.StartNew(async () =>
+        if (token.IsCancellationRequested)
         {
-            // start resizing
-            var resample = (ImageResamplingMethod)_cmbResample.SelectedIndex;
-            OutputBitmap = await SkiaCodec.ResizeAsync(_srcBmp,
-                (int)_outputSize.Width,
-                (int)_outputSize.Height, resample, _cancel.Token);
+            output?.Dispose();
+            return;
+        }
 
-            await Task.Delay(200, _cancel.Token); // make it feel slow for better UX
+        if (output is null)
+        {
+            SetResizing(false);
+            _lblSizeError.Text = Core.Lang[LangId.Tool_Resizer_Errors_ResizeFailed];
+            _lblSizeError.IsVisible = true;
+            return;
+        }
 
-
-            // done
-            Dispatcher.UIThread.Post(() =>
-            {
-                IsProgressIndeterminate = false;
-                ProgressValue = 100;
-
-                Button2Text = Core.Lang[LangId._Close];
-                DialogResult = DialogExitCode.OK;
-                Close(DialogResult);
-            });
-        }, _cancel.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
+        OutputBitmap = output;
+        DialogResult = DialogExitCode.OK;
+        Close(DialogResult);
     }
 
 

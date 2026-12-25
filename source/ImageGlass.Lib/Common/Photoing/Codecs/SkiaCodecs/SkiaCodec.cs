@@ -424,12 +424,30 @@ public static partial class SkiaCodec
 
 
     /// <summary>
-    /// Checks whether a full pixel buffer for the info stays within Skia's byte-size ceiling.
+    /// Checks whether a tightly packed pixel buffer fits the destination's byte limit.
     /// </summary>
-    internal static bool FitsInPixelBuffer(SKImageInfo info)
+    internal static bool FitsInPixelBuffer(SKImageInfo info, long maxBytes = MAX_PIXEL_BUFFER_BYTES)
     {
-        return (long)info.Width * info.Height * info.BytesPerPixel <= MAX_PIXEL_BUFFER_BYTES;
+        var rowBytes = (long)info.Width * info.BytesPerPixel;
+        return rowBytes > 0 && info.Height > 0 && rowBytes <= maxBytes / info.Height;
     }
+
+
+    /// <summary>
+    /// Checks the expanded BGRA size before copying or rasterizing the source.
+    /// </summary>
+    private static bool TryGetMagickImageInfo(int width, int height, out SKImageInfo info)
+    {
+        // Magick imports straight alpha. Premultiplied bytes would darken translucent pixels.
+        info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+        return FitsInPixelBuffer(info, Array.MaxLength);
+    }
+
+
+    /// <summary>
+    /// Checks whether the full source fits the resize buffer before copying its pixels.
+    /// </summary>
+    internal static bool CanResize(int width, int height) => TryGetMagickImageInfo(width, height, out _);
 
 
     /// <summary>
@@ -496,8 +514,7 @@ public static partial class SkiaCodec
     /// <summary>
     /// Saves photo to file using Magick codec.
     /// </summary>
-    /// <returns><c>true</c> if file is saved.</returns>
-    /// <exception cref="Exception"></exception>
+    /// <exception cref="InvalidOperationException">The image cannot be converted to BGRA.</exception>
     public static async Task SaveAsync(SKImage? srcImg, string destFilePath,
         PhotoTransform? transform = null, uint quality = 100, CancellationToken token = default)
     {
@@ -514,8 +531,8 @@ public static partial class SkiaCodec
             // 2. use Magick to save
             if (MagickCodec.CanWrite(destFilePath))
             {
-                using var imgM = ToMagick(dstImg);
-                if (imgM is null) return;
+                using var imgM = ToMagick(dstImg)
+                    ?? throw new InvalidOperationException($"Cannot convert the {dstImg.Width}x{dstImg.Height} image to BGRA pixels.");
 
                 // write image data to file
                 imgM.Quality = quality;
@@ -1223,6 +1240,7 @@ public static partial class SkiaCodec
         CancellationToken token = default)
     {
         if (imgSrc.IsDisposed()) return null;
+        if (!CanResize(imgSrc.Width, imgSrc.Height)) return null;
 
         var oldSize = new Size(imgSrc.Width, imgSrc.Height);
         var newSize = BHelper.ResizeRatio(oldSize, size);
@@ -1665,6 +1683,9 @@ public static partial class SkiaCodec
     /// </summary>
     public static MagickImage? ToMagick(SKBitmap? skBmp)
     {
+        if (skBmp.IsDisposed()) return null;
+        if (!TryGetMagickImageInfo(skBmp.Width, skBmp.Height, out _)) return null;
+
         using var skImg = ToSKImage(skBmp);
         return ToMagick(skImg);
     }
@@ -1679,14 +1700,12 @@ public static partial class SkiaCodec
     {
         if (skImg.IsDisposed()) return null;
 
-        // Magick imports straight alpha, so premultiplied bytes would darken every semi-transparent pixel
-        var info = new SKImageInfo(skImg.Width, skImg.Height, SKColorType.Bgra8888, SKAlphaType.Unpremul);
-        var rowBytes = info.Width * info.BytesPerPixel;
-        var pixelBuffer = new byte[rowBytes * info.Height];
+        if (!TryGetMagickImageInfo(skImg.Width, skImg.Height, out var info)) return null;
 
+        var pixelBuffer = new byte[info.BytesSize];
         fixed (byte* ptr = pixelBuffer)
         {
-            if (!skImg.ReadPixels(info, (nint)ptr, rowBytes, 0, 0)) return null;
+            if (!skImg.ReadPixels(info, (nint)ptr, info.RowBytes, 0, 0)) return null;
         }
 
         // convert to MagickImage

@@ -929,6 +929,8 @@ public enum LangId
     Tool_Resizer_LblCurrentSize,
     Tool_Resizer_LblNewSize,
     Tool_Resizer_Errors_SizeTooLarge,
+    Tool_Resizer_Errors_SourceTooLarge,
+    Tool_Resizer_Errors_ResizeFailed,
     #endregion // Tool: Resizer
 
 
