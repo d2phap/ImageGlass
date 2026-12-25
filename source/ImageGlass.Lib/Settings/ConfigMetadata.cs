@@ -59,6 +59,7 @@ public enum ConfigId
     EnableWelcomeImage,
     EnableLastSeenImage,
     EnableVectorRenderer,
+    EnableSvgExternalResources,
     EnableHdrToneMapping,
     EnableAlwaysApplyColorProfile,
     EnableNavigationButtons,

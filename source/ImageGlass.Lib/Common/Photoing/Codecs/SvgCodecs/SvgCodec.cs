@@ -18,6 +18,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using Avalonia;
 using SkiaSharp;
+using Svg;
+using Svg.Model;
 using Svg.Skia;
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -33,6 +35,13 @@ namespace ImageGlass.Common.Photoing;
 public static class SvgCodec
 {
     private static readonly string[] _svgExtensions = [".svg", ".svgz"];
+    private static readonly SvgParameters _restrictedParameters = new(
+        null, null, null, SvgDocumentLoadOptions.ForUntrustedContent());
+    private static readonly SvgParameters _externalParameters = new(
+        null, null, null, new SvgDocumentLoadOptions { ExternalResources = SvgExternalResourcePolicy.Enabled });
+
+    private static SvgParameters LoadParameters => Core.Config.EnableSvgExternalResources
+        ? _externalParameters : _restrictedParameters;
 
 
     /// <summary>
@@ -60,7 +69,7 @@ public static class SvgCodec
         Justification = "SVG parsing requires reflection for element discovery; rendering is AOT-safe.")]
     public static SKSvg LoadSvg(string filePath)
     {
-        return SKSvg.CreateFromFile(filePath);
+        return SKSvg.CreateFromFile(filePath, LoadParameters);
     }
 
 
@@ -71,7 +80,7 @@ public static class SvgCodec
         Justification = "SVG parsing requires reflection for element discovery; rendering is AOT-safe.")]
     public static SKSvg LoadSvg(Stream stream)
     {
-        return SKSvg.CreateFromStream(stream);
+        return SKSvg.CreateFromStream(stream, LoadParameters);
     }
 
 

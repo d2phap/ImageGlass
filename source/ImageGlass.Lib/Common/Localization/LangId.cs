@@ -677,6 +677,8 @@ public enum LangId
     Settings_ViewerScrollbarMode,
     Settings_EnableCenterWindowFit,
     Settings_EnableVectorRenderer,
+    Settings_EnableSvgExternalResources,
+    Settings_EnableSvgExternalResources_Description,
     Settings_CheckerboardMode,
     Settings_CheckerboardSize,
 

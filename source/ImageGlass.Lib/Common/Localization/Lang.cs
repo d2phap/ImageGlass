@@ -1119,6 +1119,8 @@ public class Lang
         new(LangId.Settings_ViewerScrollbarMode, "Show scrollbars"),
         new(LangId.Settings_EnableCenterWindowFit, "Automatically center the window in Window Fit mode"),
         new(LangId.Settings_EnableVectorRenderer, "Use the vector renderer for SVG images"),
+        new(LangId.Settings_EnableSvgExternalResources, "Allow SVG images to load external resources"),
+        new(LangId.Settings_EnableSvgExternalResources_Description, "SVG files can read local files and contact websites or network shares, even in previews. Enable only for trusted images."),
         new(LangId.Settings_CheckerboardMode, "Checkerboard background"),
         new(LangId.Settings_CheckerboardSize, "Checkerboard cell size: {0}"),
 

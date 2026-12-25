@@ -309,6 +309,15 @@ public partial class Config : PhReactive
     }
 
     /// <summary>
+    /// Allows SVG documents to load linked files and network resources.
+    /// </summary>
+    public bool EnableSvgExternalResources
+    {
+        get => Get(ConfigId.EnableSvgExternalResources, false);
+        set => Set(ConfigId.EnableSvgExternalResources, value);
+    }
+
+    /// <summary>
     /// Gets, sets the value indicates that HDR tone mapping is enabled when rendering image.
     /// </summary>
     public bool EnableHdrToneMapping

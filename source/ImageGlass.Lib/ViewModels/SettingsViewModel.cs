@@ -16,6 +16,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+using ImageGlass.Common.Photoing;
 using ImageGlass.Common.ServiceProviders;
 using ImageGlass.Common.Types;
 using System.Collections.Generic;
@@ -131,6 +132,13 @@ public sealed class SettingsViewModel : PhReactive
             or ConfigId.EnableHdrToneMapping
             or ConfigId.EnableAlwaysApplyColorProfile
             or ConfigId.EnableVectorRenderer);
+
+        if (changedIds.Contains(ConfigId.EnableSvgExternalResources))
+        {
+            // Prefetched SVGs retain the policy used when their documents were parsed.
+            Core.Photos.ClearCache(Core.Photos.Current);
+            reloadPhoto |= Core.ClipboardImage is null && SvgCodec.IsSvgFile(Core.Photos.CurrentFilePath);
+        }
 
         // ColorProfile isn't in reloadPhoto: UpdateDestColorProfile re-applies via ColorProfileChanged, keeping zoom
         if (changedIds.Contains(ConfigId.ColorProfile))

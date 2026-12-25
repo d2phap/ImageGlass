@@ -780,7 +780,7 @@ public partial class Config
                 continue;
             }
 
-            if (_fileOnlyKeys.Contains(prop.Name))
+            if (_fileOnlyKeys.Contains(id.ToString()))
             {
                 System.Diagnostics.Debug.WriteLine($"[Config] Setting '{id}' ignored (not allowed outside a config file).");
                 continue;
@@ -1188,6 +1188,7 @@ public partial class Config
     {
         nameof(Tools),
         nameof(PluginTrust),
+        nameof(EnableSvgExternalResources),
     };
 
 
