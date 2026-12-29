@@ -543,6 +543,19 @@ public partial class CropImageToolControl : PhControl, IToolControl
         {
             h = w * hRatio;
         }
+        else
+        {
+            // When the initial selection is square, use the target ratio
+            // to decide which dimension to reduce.
+            if (wRatio > 1)
+            {
+                h = w * hRatio;
+            }
+            else if (wRatio < 1)
+            {
+                w = h * wRatio;
+            }
+        }
 
         // if new size is larger than source size
         if (w >= srcW || h >= srcH)
