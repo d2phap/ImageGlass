@@ -26,6 +26,7 @@ using Svg.Skia;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -150,6 +151,50 @@ public partial class PhotoTests
         Assert.True(first.IsDisposed);
         Assert.Equal(400u, photo.Metadata.Width);
         Assert.Equal(400u, photo.ReadOptions.Width);
+    }
+
+
+    /// <summary>
+    /// Cancelling a thumbnail waiter must not restart the viewer's metadata read.
+    /// </summary>
+    [Fact]
+    public async Task LoadMetadataAsync_CancelledWaiterLeavesTheSharedReadRunning()
+    {
+        using var registry = new CodecRegistry();
+        using var photo = new TestPhoto(registry, "drawing.svg");
+        var token = TestContext.Current.CancellationToken;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var resume = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        registry.Register(new TestCodec("test")
+        {
+            ReadMetadata = (path, _, _) =>
+            {
+                Interlocked.Increment(ref reads);
+                started.TrySetResult();
+                if (!resume.Wait(TimeSpan.FromSeconds(10), token)) throw new TimeoutException();
+                return new PhotoMetadata(path) { FrameCount = 1, Width = 80 };
+            },
+        });
+
+        var thumbnail = photo.LoadMetadataAsync(true, token: cancel.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        var viewer = photo.LoadMetadataAsync(true, token: token);
+        try
+        {
+            await cancel.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => thumbnail);
+            Assert.False(viewer.IsCompleted);
+        }
+        finally
+        {
+            resume.Set();
+        }
+
+        await viewer;
+        Assert.Equal(1, reads);
+        Assert.Equal(80u, photo.Metadata.Width);
     }
 
 

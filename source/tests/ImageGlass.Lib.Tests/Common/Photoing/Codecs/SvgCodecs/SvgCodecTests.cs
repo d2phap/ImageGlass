@@ -20,6 +20,8 @@ using Avalonia;
 using ImageGlass.Common;
 using ImageGlass.Common.Extensions;
 using ImageGlass.Common.Photoing;
+using ImageGlass.Common.ServiceProviders;
+using ImageGlass.Common.Types;
 using SkiaSharp;
 using Svg;
 using System;
@@ -299,6 +301,159 @@ public class SvgCodecTests : IDisposable
         Assert.True(fallback.IsDisposed());
         Assert.Null(source.SvgDocument);
         Assert.Null(source.VectorPicture);
+    }
+
+
+    /// <summary>
+    /// Neither the viewer nor the gallery needs the file again after metadata was read.
+    /// </summary>
+    [Theory]
+    [InlineData("svg", true, 40)]
+    [InlineData("svgz", false, 120)]
+    public async Task LoadAsync_SharesTheFirstFrameAcrossRequestOrder(string extension, bool galleryFirst, int size)
+    {
+        Core.Config = new Config { EnableVectorRenderer = true };
+        using var files = new PhotoTestFiles();
+        var path = WriteSvg(files, extension, Markup);
+        using var photo = new Photo(path);
+        var token = TestContext.Current.CancellationToken;
+        SKImage? early = null;
+        await photo.LoadAsync(true, async e =>
+        {
+            if (e.State != PhotoState.Preview) return;
+            File.Delete(path);
+            if (!galleryFirst) return;
+
+            using var request = photo.BeginSvgLoad();
+            early = await photo.GetThumbnailAsync(request, size, token, true);
+        });
+
+        Assert.Null(photo.Error);
+        var source = Assert.IsType<SkiaVectorSource>(photo.Bitmap);
+        Assert.Equal(new Size(80, 30), source.IntrinsicSize);
+        var fallback = Assert.IsType<SKImage>(source.RasterizedFallback);
+        Assert.Equal((80, 30), (fallback.Width, fallback.Height));
+        using var document = source.SvgDocument;
+        source.SvgDocument = null;
+        SKImageRef? viewer = null;
+        SKImageRef.Set(ref viewer, fallback, source.FallbackRef);
+        try
+        {
+            using var request = photo.BeginSvgLoad();
+            using var thumb = galleryFirst ? early : await photo.GetThumbnailAsync(request, size, token, true);
+            Assert.NotNull(thumb);
+            Assert.NotSame(fallback, thumb);
+            Assert.Equal(galleryFirst ? (40, 15) : (80, 30), (thumb.Width, thumb.Height));
+            photo.UnloadBitmap();
+            Assert.False(fallback.IsDisposed());
+            using var pixels = SKBitmap.FromImage(thumb);
+            Assert.Equal(SKColors.Red, pixels.GetPixel(10, 5));
+        }
+        finally
+        {
+            SKImageRef.Set(ref viewer, null);
+        }
+        Assert.True(fallback.IsDisposed());
+    }
+
+
+    /// <summary>
+    /// A gallery request can finish after navigation frees the viewer's vector source.
+    /// </summary>
+    [Fact]
+    public async Task GetThumbnailAsync_KeepsTheFirstFrameUntilTheLastRequestEnds()
+    {
+        Core.Config = new Config { EnableVectorRenderer = true };
+        using var files = new PhotoTestFiles();
+        var path = WriteSvg(files, "svg", Markup);
+        using var photo = new Photo(path);
+        var token = TestContext.Current.CancellationToken;
+        SKImage fallback;
+        using (var gallery = photo.BeginSvgLoad())
+        {
+            await photo.LoadAsync(true);
+            File.Delete(path);
+            var source = Assert.IsType<SkiaVectorSource>(photo.Bitmap);
+            fallback = Assert.IsType<SKImage>(source.RasterizedFallback);
+            photo.UnloadBitmap();
+
+            Assert.False(fallback.IsDisposed());
+            using var thumb = await photo.GetThumbnailAsync(gallery, 40, token, true);
+            Assert.NotNull(thumb);
+            Assert.Equal((40, 15), (thumb.Width, thumb.Height));
+        }
+        Assert.True(fallback.IsDisposed());
+    }
+
+
+    /// <summary>
+    /// A gallery-only request releases its document and a later load sees the changed file.
+    /// </summary>
+    [Fact]
+    public async Task GetThumbnailAsync_ReleasesTheDocumentAfterThumbnailOnlyLoad()
+    {
+        Core.Config = new Config { EnableVectorRenderer = true };
+        using var files = new PhotoTestFiles();
+        var path = WriteSvg(files, "svg", Markup);
+        using var photo = new Photo(path);
+        var token = TestContext.Current.CancellationToken;
+        var request = Assert.IsType<SvgLoad>(photo.BeginSvgLoad());
+        using (request)
+        {
+            await photo.LoadMetadataAsync(true, token: token);
+            File.Delete(path);
+            using var thumb = await photo.GetThumbnailAsync(request, 40, token, true);
+            Assert.NotNull(thumb);
+            Assert.Equal((40, 15), (thumb.Width, thumb.Height));
+        }
+        using var next = photo.BeginSvgLoad();
+        Assert.NotSame(request, next);
+        Assert.Null(photo.Bitmap);
+
+        File.WriteAllText(path, Markup.Replace("red", "blue"));
+        await photo.LoadAsync(true);
+        var source = Assert.IsType<SkiaVectorSource>(photo.Bitmap);
+        using var pixels = SKBitmap.FromImage(source.RasterizedFallback);
+        Assert.Equal(SKColors.Blue, pixels.GetPixel(10, 5));
+    }
+
+
+    /// <summary>
+    /// A thumbnail requested directly from the provider survives disposal of the vector decode result.
+    /// </summary>
+    [Fact]
+    public async Task GetThumbnailAsync_ReturnsVectorPixelsFromTheRegistry()
+    {
+        Core.Config = new Config { EnableVectorRenderer = true };
+        using var files = new PhotoTestFiles();
+        var path = WriteSvg(files, "svg", Markup);
+        var token = TestContext.Current.CancellationToken;
+        using var meta = await SvgCodec.LoadMetadataAsync(path, token);
+        using var thumb = await new PhotoPreviewProvider().GetThumbnailAsync(meta, 40, token);
+        Assert.NotNull(thumb);
+        Assert.Equal((40, 15), (thumb.Width, thumb.Height));
+        using var pixels = SKBitmap.FromImage(thumb);
+        Assert.Equal(SKColors.Red, pixels.GetPixel(10, 5));
+    }
+
+
+    /// <summary>
+    /// Changing resource permissions between metadata and decode invalidates the prepared document.
+    /// </summary>
+    [Fact]
+    public async Task LoadAsync_DoesNotReuseAnOptedInDocumentAfterOptOut()
+    {
+        Core.Config = new Config { EnableSvgExternalResources = true };
+        using var files = new PhotoTestFiles();
+        using var photo = new Photo(WriteSvg(files, "svg", Markup));
+        await photo.LoadAsync(true, e =>
+        {
+            if (e.State == PhotoState.Preview) Core.Config.EnableSvgExternalResources = false;
+            return Task.CompletedTask;
+        });
+        var source = Assert.IsType<SkiaVectorSource>(photo.Bitmap);
+        Assert.Equal(SvgExternalResourcePolicy.SameDocumentAndDataOnly,
+            source.SvgDocument!.SourceDocument!.LoadOptions.ExternalResources);
     }
 
 

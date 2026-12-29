@@ -110,13 +110,12 @@ public class PhotoPreviewProvider : IPhotoPreviewProvider
             PhotoTrace.Mark("thumb:codec", null,
                 $"{meta.FilePath} -> {codec?.CodecId ?? "none"} (plugin={isPluginCodec})");
 
-            // 2a. the owning plugin codec decodes it. Magick is skipped: it cannot identify the
-            // format and may misread the bytes into a frame that wins KeepLarger.
-            if (isPluginCodec)
+            // Keep SVG policy and plugin format detection in the selected codec.
+            if (isPluginCodec || codec is SvgCodecAdapter)
             {
-                var imgPlugin = await DecodeViaCodecRegistryAsync(meta, maxSize, token);
-                PhotoTrace.Mark("thumb:decode", null, $"{meta.FilePath} -> plugin {Describe(imgPlugin)}");
-                _ = KeepLarger(ref imgPreview, imgPlugin);
+                var decoded = await DecodeViaCodecRegistryAsync(meta, maxSize, token);
+                PhotoTrace.Mark("thumb:decode", null, $"{meta.FilePath} -> {codec?.CodecId} {Describe(decoded)}");
+                _ = KeepLarger(ref imgPreview, decoded);
             }
 
             // 2b. built-in formats: let ImageMagick read what SkiaSharp could not
@@ -130,8 +129,7 @@ public class PhotoPreviewProvider : IPhotoPreviewProvider
                 _ = KeepLarger(ref imgPreview, imgMagick);
 
 
-                // 2c. slowest path: decode through the codec registry, which reaches codecs
-                // (e.g. the SVG renderer) that neither quick path above covers
+                // Try the registry when both quick paths failed.
                 if (imgPreview.IsDisposed())
                 {
                     imgPreview = await DecodeViaCodecRegistryAsync(meta, maxSize, token);
@@ -278,6 +276,9 @@ public class PhotoPreviewProvider : IPhotoPreviewProvider
 
         using var result = await Core.CodecRegistry.DecodeAsync(meta, options, context, token).ConfigureAwait(false);
         if (result is null) return null;
+
+        if (result.VectorSource is { } vector)
+            return SkiaCodec.CopyImage(vector.RasterizedFallback);
 
         // an animated codec hands back an animator instead of a frame, so take the first
         // frame from it. The animator owns its frame cache, hence the copy.

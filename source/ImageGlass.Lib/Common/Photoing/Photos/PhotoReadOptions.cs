@@ -24,6 +24,7 @@ namespace ImageGlass.Common.Photoing;
 /// </summary>
 public record PhotoReadOptions
 {
+    internal SvgLoad? SvgLoad { get; init; }
 
     /// <summary>
     /// Gets, sets the requested width of the image.

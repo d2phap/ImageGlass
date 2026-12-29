@@ -70,7 +70,7 @@ public sealed class SvgCodecAdapter : PhDisposable, ICodec
         PhotoReadOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        return SvgCodec.LoadMetadataAsync(filePath, cancellationToken);
+        return SvgCodec.LoadMetadataAsync(filePath, options?.SvgLoad, cancellationToken);
     }
 
 

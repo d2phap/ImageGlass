@@ -193,28 +193,9 @@ public static partial class SkiaCodec
         // A. SVG format: use SvgCodec for decoding
         if (meta.IsVector && SvgCodec.IsSvgFile(meta.FilePath))
         {
-            var svgResult = new SkiaDecoderOutput();
-            var svgDoc = SvgCodec.LoadSvg(meta.FilePath);
-            var picture = svgDoc.Picture;
-
-            if (picture is not null)
-            {
-                var intrinsicSize = SvgCodec.GetIntrinsicSize(picture);
-                svgResult.Size = new Size(intrinsicSize.Width, intrinsicSize.Height);
-
-                // pre-rasterize fallback for pixel operations (copy, export)
-                // on background thread to avoid blocking UI
-                var maxDim = (int)Math.Max(intrinsicSize.Width, intrinsicSize.Height);
-                var rasterized = SvgCodec.RasterizeThumbnail(picture, Math.Min(maxDim, 1024));
-
-                svgResult.VectorSource = new SkiaVectorSource(svgDoc, intrinsicSize, rasterized);
-            }
-            else
-            {
-                svgDoc.Dispose();
-            }
-
-            return svgResult;
+            using var load = SvgLoad.Acquire(meta.FilePath, options.SvgLoad);
+            var source = load.TakeVector();
+            return new SkiaDecoderOutput { VectorSource = source, Size = source?.IntrinsicSize ?? default };
         }
 
 

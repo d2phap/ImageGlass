@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using Avalonia;
+using ImageGlass.Common.Loggers;
 using SkiaSharp;
 using Svg;
 using Svg.Model;
@@ -51,7 +52,7 @@ public static class SvgCodec
     {
         if (string.IsNullOrWhiteSpace(filePath)) return false;
 
-        var ext = Path.GetExtension(filePath);
+        var ext = Path.GetExtension(filePath.AsSpan());
         foreach (var svgExt in _svgExtensions)
         {
             if (ext.Equals(svgExt, StringComparison.OrdinalIgnoreCase))
@@ -69,6 +70,7 @@ public static class SvgCodec
         Justification = "SVG parsing requires reflection for element discovery; rendering is AOT-safe.")]
     public static SKSvg LoadSvg(string filePath)
     {
+        PhotoTrace.Mark("svg:open", filePath);
         return SKSvg.CreateFromFile(filePath, LoadParameters);
     }
 
@@ -139,7 +141,14 @@ public static class SvgCodec
     /// <summary>
     /// Loads SVG-specific metadata (size, vector flag, animation detection).
     /// </summary>
-    public static async Task<PhotoMetadata> LoadMetadataAsync(string filePath, CancellationToken token = default)
+    public static Task<PhotoMetadata> LoadMetadataAsync(string filePath, CancellationToken token = default)
+        => LoadMetadataAsync(filePath, null, token);
+
+
+    /// <summary>
+    /// Shares the parsed document with an active viewer or thumbnail request.
+    /// </summary>
+    internal static async Task<PhotoMetadata> LoadMetadataAsync(string filePath, SvgLoad? load, CancellationToken token)
     {
         var meta = new PhotoMetadata(filePath)
         {
@@ -152,20 +161,8 @@ public static class SvgCodec
         {
             try
             {
-                using var svgDoc = LoadSvg(filePath);
-                var picture = svgDoc.Picture;
-                if (picture is not null)
-                {
-                    var size = GetIntrinsicSize(picture);
-                    meta.OriginalWidth = meta.Width = (uint)size.Width;
-                    meta.OriginalHeight = meta.Height = (uint)size.Height;
-                }
-
-                // detect SMIL animations
-                if (svgDoc.HasAnimations)
-                {
-                    meta.CanAnimate = true;
-                }
+                using var request = SvgLoad.Acquire(filePath, load);
+                request.ReadMetadata(meta);
             }
             catch { }
         }, token).ConfigureAwait(false);

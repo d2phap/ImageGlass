@@ -44,10 +44,11 @@ public sealed class SkiaVectorSource : PhDisposable
     public SKPicture? VectorPicture => SvgDocument?.Picture;
 
     /// <summary>
-    /// Gets, sets the pre-rasterized fallback for pixel operations (copy, export).
-    /// Set to <c>null</c> when transferring ownership to the viewer.
+    /// Gets the raster shared by the gallery and the viewer's pixel operations.
     /// </summary>
-    public SKImage? RasterizedFallback { get; set; }
+    public SKImage? RasterizedFallback => FallbackRef?.Image;
+
+    internal SKImageRef? FallbackRef { get; }
 
     /// <summary>
     /// Gets the intrinsic size of the SVG (from CullRect).
@@ -64,14 +65,13 @@ public sealed class SkiaVectorSource : PhDisposable
     {
         SvgDocument = svgDocument;
         IntrinsicSize = intrinsicSize;
-        RasterizedFallback = rasterizedFallback;
+        if (rasterizedFallback is not null) FallbackRef = new SKImageRef(rasterizedFallback);
     }
 
 
     protected override void OnDisposing()
     {
-        RasterizedFallback?.Dispose();
-        RasterizedFallback = null;
+        FallbackRef?.RequestDispose();
 
         // VectorPicture is derived from SvgDocument, no separate disposal needed
         SvgDocument?.Dispose();

@@ -469,7 +469,8 @@ Occurs in `Program.cs` before Avalonia app setup (Linux/Mac have equivalent regi
 - EggShell is a separate repo shipped as the `D2Phap.EggShell-x64` / `-ARM64` packages (pinned in `Directory.Packages.props`), so an EggShell API change compiles in ImageGlass only once the new package is published.
 
 ### Gallery thumbnail pipeline (`Photo.LoadThumbnailAsync`)
-- Tiers in order, all skipped when `useCache` is false: in-memory `GalleryThumbnail`, `ThumbnailDiskCache`, `IPhotoPreviewProvider.TryGetCachedThumbnailAsync` (platform cache), then `GetThumbnailAsync` (decodes).
+- With `useCache`, check `GalleryThumbnail`, `ThumbnailDiskCache` and `IPhotoPreviewProvider.TryGetCachedThumbnailAsync` before reading metadata.
+- For built-in SVG and SVGZ, `Photo.BeginSvgLoad` shares the document across overlapping metadata, viewer, prefetch and gallery requests. The gallery scales or copies the initial raster fallback. A gallery-only request renders at thumbnail size. The viewer takes the live document for zoom and animation. Release unclaimed documents when the last request ends.
 - Both cache tiers run **before** `LoadMetadataAsync`; that ordering is the whole point, since neither may read the source file. `ThumbnailDiskCache.TryGetAsync` therefore validates against the `Metadata.FileLastWriteTimeUtc` captured at enumeration, not a fresh stat, so an out-of-band edit is corrected by the file watcher rather than by the cache check.
 - `_galleryThumbnailRequestSize` keys the in-memory thumbnail to the size it was produced for, so a DPI or `Config.ThumbnailSize` change reloads instead of serving a stale size.
 - **Shrink whatever a cache returns** to `thumbSize` via `SkiaCodec.ScaleDown` before `ToWritableBitmap`. The Windows Shell hands back whole cache tiers (96/256/768/1920), and retaining one costs MBs of gallery memory per photo. Keep the *original* cached image as the size authority for `IsPreviewLargeEnough` and the too-small check.

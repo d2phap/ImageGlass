@@ -75,8 +75,7 @@ public partial class ViewerControl
         BitmapSize = vectorSource.IntrinsicSize;
 
         // set pre-rasterized fallback as _imgSource (for pixel operations: copy, export)
-        SKImageRef.Set(ref _imgSource, vectorSource.RasterizedFallback);
-        vectorSource.RasterizedFallback = null; // transfer ownership
+        SKImageRef.Set(ref _imgSource, vectorSource.RasterizedFallback, vectorSource.FallbackRef);
 
         // mark for first draw
         _isFirstDraw.SetTrue();

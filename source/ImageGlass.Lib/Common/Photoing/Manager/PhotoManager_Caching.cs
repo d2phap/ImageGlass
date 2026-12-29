@@ -291,6 +291,7 @@ public partial class PhotoManager
 
                 // decode under the same policy the viewer uses, or a cache hit later serves it wrong
                 photo.ReadOptions = PhotoReadOptions.FromConfig(Settings, photo.GetDefaultFrameIndex());
+                using var svg = photo.BeginSvgLoad();
 
                 if (!isSlideshow)
                 {

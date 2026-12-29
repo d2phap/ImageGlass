@@ -44,6 +44,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
     private int _frameIndex = -1;
 
     private Task<PhotoMetadata>? _taskMetadata;
+    private SvgLoad? _svgLoad;
     private CancellationTokenSource? _cancelPhotoLoading;
     private readonly Lock _lock = new();
     private int _loadGeneration;
@@ -576,10 +577,10 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
     /// <summary>
     /// Handles the decoding of image files based on their metadata.
     /// </summary>
-    private async Task OnDecodingAsync(PhotoMetadata meta, CancellationToken token)
+    private async Task OnDecodingAsync(PhotoMetadata meta, SvgLoad? svg, CancellationToken token)
     {
         // one snapshot, so the frame recorded below is the frame decoded
-        var options = ReadOptions;
+        var options = svg is null ? ReadOptions : ReadOptions with { SvgLoad = svg };
         var context = CreateCodecSelectionContext(meta);
 
         using var result = await Codecs.DecodeAsync(meta, options, context, token).ConfigureAwait(false)
@@ -1064,7 +1065,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
             // cancel if requested
             if (token.IsCancellationRequested) return;
 
-            // load metadata
+            using var svg = BeginSvgLoad(useCache);
             await LoadMetadataAsync(useCache, token: token);
             PhotoTrace.Mark("metadata:loaded", FilePath, DescribeMetadata(Metadata));
 
@@ -1095,7 +1096,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
             {
                 try
                 {
-                    await OnDecodingAsync(Metadata, token);
+                    await OnDecodingAsync(Metadata, svg, token);
                     return null;
                 }
                 catch (TaskCanceledException)
@@ -1158,63 +1159,58 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
     /// </summary>
     public async Task LoadMetadataAsync(bool useCache, PhotoReadOptions? newOptions = null, CancellationToken token = default)
     {
-        var task = Task.Run(() => LoadMetadataAsync__(useCache, newOptions));
-        var meta = await task.WaitAsync(token).ConfigureAwait(false);
-
-        if (meta is not null)
-        {
-            Metadata = meta;
-        }
-    }
-    private async Task<PhotoMetadata?> LoadMetadataAsync__(bool useCache, PhotoReadOptions? newOptions = null)
-    {
-        try
+        Task<PhotoMetadata> task;
+        lock (_lock)
         {
             ReadOptions = newOptions ?? ReadOptions;
-
-            // if already started loading, wait for the task completes
-            if (useCache)
+            if (!useCache || _taskMetadata is null || _taskMetadata.IsCanceled || _taskMetadata.IsFaulted)
             {
-                if (_taskMetadata is not null
-                    && _taskMetadata.Status != TaskStatus.Canceled
-                    && _taskMetadata.Status != TaskStatus.Faulted)
-                {
-                    return await _taskMetadata;
-                }
-            }
-            else
-            {
-                _taskMetadata = null;
-            }
-
-
-            // check if the current Metadata is outdated or not
-            var hasOutdatedCache = !useCache || Metadata.IsOutdated();
-
-            // load the metadata if it's outdated
-            if (hasOutdatedCache)
-            {
-                // load metadata off-thread
+                var svg = BeginSvgLoad();
+                var options = svg is null ? ReadOptions : ReadOptions with { SvgLoad = svg };
+                var current = Metadata;
                 _taskMetadata = Task.Run(async () =>
                 {
-                    var meta = await Codecs.LoadMetadataAsync(FilePath, ReadOptions,
-                        CancellationToken.None).ConfigureAwait(false);
+                    // A cancelled waiter can leave this shared read running.
+                    using var request = svg;
+                    if (useCache && !current.IsOutdated()) return current;
+
+                    var meta = await Codecs.LoadMetadataAsync(current.FilePath, options).ConfigureAwait(false);
                     if (meta is not null) return meta;
 
-                    PhotoTrace.Mark("metadata:codec", FilePath, "none (fallback)");
-                    return new PhotoMetadata(FilePath);
+                    PhotoTrace.Mark("metadata:codec", current.FilePath, "none (fallback)");
+                    return new PhotoMetadata(current.FilePath);
                 });
+            }
+            task = _taskMetadata;
+        }
 
-                // must assign on UI thread
-                return await _taskMetadata;
+        try
+        {
+            var meta = await task.WaitAsync(token).ConfigureAwait(false);
+            lock (_lock)
+            {
+                if (ReferenceEquals(task, _taskMetadata)) Metadata = meta;
             }
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            Debug.WriteLine($"❌❌❌ {nameof(LoadMetadataAsync__)}: {ex.Message}");
+            Debug.WriteLine($"❌❌❌ {nameof(LoadMetadataAsync)}: {ex.Message}");
         }
+    }
 
-        return null;
+
+    /// <summary>
+    /// Keeps the parsed SVG available across metadata, thumbnail and viewer requests.
+    /// </summary>
+    internal SvgLoad? BeginSvgLoad(bool useCache = true)
+    {
+        if (!SvgCodec.IsSvgFile(FilePath) || !DecodeSettings.EnableVectorRenderer) return null;
+
+        lock (_lock)
+        {
+            return _svgLoad = SvgLoad.Acquire(FilePath, useCache ? _svgLoad : null);
+        }
     }
 
 
@@ -1541,6 +1537,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
                 }
 
                 // 5. load metadata if needed
+                using var svg = BeginSvgLoad();
                 await LoadMetadataAsync(true, token: token).ConfigureAwait(false);
                 if (token.IsCancellationRequested) return;
 
@@ -1552,13 +1549,10 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
                 }
 
 
-                // 6. get thumbnail from platform provider
                 PhotoTrace.Mark("thumb:provider", null, $"{FilePath} @ {(int)thumbSize}px");
                 var swThumb = PhotoTrace.Enabled ? Stopwatch.StartNew() : null;
-                using var skThumb = await Task.Run(
-                    () => Core.PreviewProvider.GetThumbnailAsync(
-                        Metadata, thumbSize, token, didProbePlatformCache), token)
-                    .ConfigureAwait(false);
+                using var skThumb = await Task.Run(() => GetThumbnailAsync(
+                    svg, thumbSize, token, didProbePlatformCache), token).ConfigureAwait(false);
                 if (token.IsCancellationRequested || skThumb.IsDisposed()) return;
 
                 if (swThumb is not null)
@@ -1598,6 +1592,33 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
         {
             _thumbnailThrottleLock.Value.Release();
         }
+    }
+
+
+    /// <summary>
+    /// Uses the loaded vector's first frame or shares the active decode with the viewer.
+    /// </summary>
+    internal Task<SKImage?> GetThumbnailAsync(SvgLoad? svg, double size, CancellationToken token, bool skipPlatformCache)
+    {
+        var meta = Metadata;
+        if (svg is not null && svg.Matches(meta.FilePath)
+            && Codecs.SelectDecodeCodec(meta, CreateCodecSelectionContext(meta)) is SvgCodecAdapter)
+        {
+            SKImageRef.ImageLease? fallback;
+            lock (_lock)
+            {
+                fallback = State == PhotoState.Loaded ? (Bitmap as SkiaVectorSource)?.FallbackRef?.Acquire() : null;
+            }
+
+            using (fallback)
+            {
+                token.ThrowIfCancellationRequested();
+                var thumb = fallback is null ? svg.GetThumbnail(size) : SvgLoad.ScaleFallback(fallback.Image, size);
+                if (thumb is not null) return Task.FromResult<SKImage?>(thumb);
+            }
+        }
+
+        return Core.PreviewProvider.GetThumbnailAsync(meta, size, token, skipPlatformCache);
     }
 
 
