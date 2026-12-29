@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using ImageGlass.Common.Extensions;
+using ImageGlass.Common.Photoing;
 using SkiaSharp;
 using System;
 using System.Collections.Generic;
@@ -44,14 +45,49 @@ public sealed record PrintRenderOptions
     public float TargetDpi { get; init; } = 300;
 
     /// <summary>
-    /// Gets the resolution of the image itself, which <see cref="PrintFitMode.ActualSize"/> prints at.
+    /// Gets the horizontal resolution of the image, in pixels per inch.
     /// </summary>
     public float ImageDpi { get; init; } = 96;
+
+    /// <summary>
+    /// Gets the vertical resolution. When unspecified, use the horizontal resolution for both axes.
+    /// </summary>
+    public float? ImageDpiY { get; init; }
 
     /// <summary>
     /// Gets whether this draws the on-screen preview: cached images and placeholders, never a wait, plus the printable band.
     /// </summary>
     public bool IsPreview { get; init; }
+
+
+    internal static (float X, float Y) GetImageDpi(PhotoMetadata? metadata, bool swapsAxes)
+    {
+        var x = metadata?.DpiX ?? 0;
+        var y = metadata?.DpiY ?? 0;
+        if (x is not (>= 30 and <= 4800)) x = 96;
+        if (y is not (>= 30 and <= 4800)) y = x;
+
+        // The bitmap has already been oriented by the decoder and the viewer.
+        var rotated = metadata?.Orientation is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop
+            or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
+        return rotated != swapsAxes ? ((float)y, (float)x) : ((float)x, (float)y);
+    }
+
+
+    // Express both axes at the horizontal DPI for page orientation and placement.
+    private float RasterHeightScale => Fit == PrintFitMode.ActualSize && ImageDpiY is > 0
+        ? ImageDpi / ImageDpiY.Value
+        : 1;
+
+
+    internal float GetRasterAspect(float pixelAspect) => pixelAspect / RasterHeightScale;
+
+
+    internal (SKRect Dest, bool Rotate90) PlaceRaster(SKRect cell, SKSize size)
+    {
+        var physicalSize = new SKSize(size.Width, size.Height * RasterHeightScale);
+        return PrintLayoutEngine.PlaceImage(cell, physicalSize, Fit, AutoRotate, ImageDpi);
+    }
 }
 
 
@@ -132,7 +168,13 @@ public static class PrintPageRenderer
         var ceiling = Math.Min(maxDpi, MAX_PHOTO_RASTER_DPI);
         if (img.IsDisposed()) return ceiling;
 
-        var (dest, _) = PrintLayoutEngine.PlaceImage(cell.ImageRectPt, new SKSize(img.Width, img.Height), options.Fit, options.AutoRotate, options.ImageDpi);
+        if (options.Fit == PrintFitMode.ActualSize)
+        {
+            var density = Math.Max(options.ImageDpi, options.ImageDpiY ?? options.ImageDpi);
+            return Math.Clamp(density, Math.Min(MIN_RASTER_DPI, ceiling), ceiling);
+        }
+
+        var (dest, _) = options.PlaceRaster(cell.ImageRectPt, new SKSize(img.Width, img.Height));
         var destLongSidePt = Math.Max(dest.Width, dest.Height);
         if (destLongSidePt <= 0) return ceiling;
 
@@ -190,7 +232,7 @@ public static class PrintPageRenderer
         }
 
         var imageSize = new SKSize(img.Width, img.Height);
-        var (imageDest, turn) = PrintLayoutEngine.PlaceImage(cell.ImageRectPt, imageSize, options.Fit, options.AutoRotate, options.ImageDpi);
+        var (imageDest, turn) = options.PlaceRaster(cell.ImageRectPt, imageSize);
 
         canvas.Save();
         canvas.ClipRect(cell.ImageRectPt);

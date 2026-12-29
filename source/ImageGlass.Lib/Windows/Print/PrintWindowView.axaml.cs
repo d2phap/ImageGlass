@@ -802,12 +802,15 @@ public partial class PrintWindowView : PhControl
         if (_isUpdatingControls) return;
         if (GetTag<PaperInfo?>(PART_Paper, null) is not { } paper) return;
 
+        var aspect = _session.GetAspect(0);
+        if (!_session.State.IsVector) aspect = BuildRenderOptions().GetRasterAspect(aspect);
+
         var input = new PrintLayoutInput
         {
             Layout = _layout,
             Paper = paper,
             ItemCount = _session.Count,
-            FirstItemAspect = _session.GetAspect(0),
+            FirstItemAspect = aspect,
             Orientation = GetTag(PART_Orientation, PrintOrientation.Auto),
             Margins = GetTag(PART_Margins, PrintMarginPreset.Normal),
             PrintsPerItem = (int)(PART_PrintsEach.Value ?? 1),
@@ -1133,15 +1136,15 @@ public partial class PrintWindowView : PhControl
 
     private PrintRenderOptions BuildRenderOptions()
     {
-        // the resolution the file declares, for actual size; a missing or odd value reads as the screen's 96
-        var dpi = _session.State.Photo.Metadata?.DpiX ?? 0;
+        var dpi = PrintRenderOptions.GetImageDpi(_session.State.Photo.Metadata, _session.State.Orientation.SwapsAxes);
 
         return new PrintRenderOptions
         {
             Fit = GetTag(PART_Fit, PrintFitMode.Fit),
             AutoRotate = PART_AutoRotate.IsChecked == true,
             ColorMode = PART_ColorRow.IsVisible ? GetTag(PART_Color, PrintColorMode.Color) : PrintColorMode.Color,
-            ImageDpi = dpi is >= 30 and <= 4800 ? (float)dpi : 96,
+            ImageDpi = dpi.X,
+            ImageDpiY = dpi.Y,
         };
     }
 
