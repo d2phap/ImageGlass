@@ -1470,32 +1470,43 @@ public partial class Config
     #region Private static methods (theme pack)
 
     /// <summary>
-    /// Extracts one pack to a temp folder and copies it into <c>_themes</c> only if it contains a
-    /// valid, current-version <c>igtheme.json</c>. Returns <c>false</c> for a missing, invalid, or
-    /// older-version pack (the caller reports it as incompatible).
+    /// Installs a valid theme pack and restores the previous theme if replacement fails.
     /// </summary>
-    private static bool InstallOneThemePack(string packageFile, string themesRoot)
+    internal static bool InstallOneThemePack(string packageFile, string themesRoot)
     {
-        var staging = Path.Combine(Path.GetTempPath(), "ig_theme_" + Guid.NewGuid().ToString("N"));
+        DirectoryInfo? staging = null;
+        string? restoreTo = null;
         try
         {
-            Directory.CreateDirectory(staging);
-            ZipFile.ExtractToDirectory(packageFile, staging, overwriteFiles: true);
+            var root = new DirectoryInfo(Path.TrimEndingDirectorySeparator(Path.GetFullPath(themesRoot)));
+            if (root.Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
 
-            // locate the pack folder (archive root, or one directory below)
-            var srcDir = FindThemePackDir(staging);
+            // Stage on the destination volume so replacement only needs directory renames.
+            staging = root.CreateSubdirectory($".ig_theme_{Guid.NewGuid():N}");
+            var unpacked = Path.Combine(staging.FullName, "pack");
+            ZipFile.ExtractToDirectory(packageFile, unpacked);
+
+            var srcDir = FindThemePackDir(unpacked);
             if (srcDir is null) return false;
 
-            // an incompatible/older pack fails to parse into the current model, or declares an older version
             var theme = new IgTheme().Load(srcDir);
             if (!theme.IsValid || theme._Metadata.Version < IgTheme.SPEC_VERSION) return false;
 
-            // dest folder name = the wrapping folder, or the archive name when the json is at the root
-            var folderName = string.Equals(srcDir, staging, StringComparison.OrdinalIgnoreCase)
-                ? MakeSafeThemeFolderName(GetThemePackFileName(packageFile))
+            var folderName = srcDir == unpacked
+                ? GetThemePackFileName(packageFile)
                 : Path.GetFileName(srcDir);
+            var dest = GetThemeInstallPath(root.FullName, folderName);
+            if (dest is null) return false;
 
-            MoveThemeDirectory(srcDir, Path.Combine(themesRoot, folderName));
+            if (Directory.Exists(dest))
+            {
+                if (File.GetAttributes(dest).HasFlag(FileAttributes.ReparsePoint)) return false;
+                Directory.Move(dest, Path.Combine(staging.FullName, "previous"));
+                restoreTo = dest;
+            }
+
+            Directory.Move(srcDir, dest);
+            restoreTo = null;
             return true;
         }
         catch
@@ -1504,7 +1515,16 @@ public partial class Config
         }
         finally
         {
-            try { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); } catch { }
+            try
+            {
+                if (staging is not null)
+                {
+                    // Keep the backup if restoring it fails.
+                    if (restoreTo is not null) Directory.Move(Path.Combine(staging.FullName, "previous"), restoreTo);
+                    staging.Delete(recursive: true);
+                }
+            }
+            catch { }
         }
     }
 
@@ -1526,29 +1546,16 @@ public partial class Config
 
 
     /// <summary>
-    /// Moves the staged pack into <paramref name="dest"/> (replacing any existing one), copying
-    /// recursively when the source and destination are on different volumes.
+    /// Accepts only a single folder name that resolves to a direct child of the theme root.
     /// </summary>
-    private static void MoveThemeDirectory(string src, string dest)
+    private static string? GetThemeInstallPath(string root, string folderName)
     {
-        if (Directory.Exists(dest)) Directory.Delete(dest, recursive: true);
+        if (string.IsNullOrWhiteSpace(folderName)
+            || folderName.EndsWith('.') || folderName.EndsWith(' ')
+            || folderName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;
 
-        try
-        {
-            Directory.Move(src, dest);
-            return;
-        }
-        catch { }
-
-        Directory.CreateDirectory(dest);
-        foreach (var dir in Directory.GetDirectories(src, "*", SearchOption.AllDirectories))
-        {
-            Directory.CreateDirectory(Path.Combine(dest, Path.GetRelativePath(src, dir)));
-        }
-        foreach (var f in Directory.GetFiles(src, "*", SearchOption.AllDirectories))
-        {
-            File.Copy(f, Path.Combine(dest, Path.GetRelativePath(src, f)), overwrite: true);
-        }
+        var dest = Path.GetFullPath(Path.Combine(root, folderName));
+        return Path.GetDirectoryName(dest) == root ? dest : null;
     }
 
 
@@ -1561,21 +1568,6 @@ public partial class Config
         const string suffix = ".igtheme.zip";
         if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) name = name[..^suffix.Length];
         return name;
-    }
-
-
-    /// <summary>
-    /// Replaces characters invalid in a file name with underscores.
-    /// </summary>
-    private static string MakeSafeThemeFolderName(string name)
-    {
-        var invalid = Path.GetInvalidFileNameChars();
-        var chars = name.ToCharArray();
-        for (var i = 0; i < chars.Length; i++)
-        {
-            if (Array.IndexOf(invalid, chars[i]) >= 0) chars[i] = '_';
-        }
-        return new string(chars);
     }
 
     #endregion // Private static methods (theme pack)
