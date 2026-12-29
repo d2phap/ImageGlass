@@ -2505,12 +2505,13 @@ public partial class AppAPIProvider
         var workArea = screen.WorkingArea.ToRect(dpi);
 
         // get source image size
-        var srcImgW = Viewer.BitmapSize.Width;
-        var srcImgH = Viewer.BitmapSize.Height;
+        var (sourceSize, previewScale) = Viewer.GetZoomSource(Viewer.BitmapSize);
+        var srcImgW = sourceSize.Width;
+        var srcImgH = sourceSize.Height;
 
 
         // 3. calculate zoom factor for the new size
-        var zoomFactor = Viewer.ZoomFactor;
+        var zoomFactor = Viewer.ZoomFactor / previewScale;
         if (resetZoomMode)
         {
             if (Core.Config.ZoomMode == ZoomMode.LockZoom)
@@ -2529,8 +2530,9 @@ public partial class AppAPIProvider
 
 
         // 4. apply zoom factor to the image size
-        var zoomImgW = (int)(srcImgW * zoomFactor / dpi);
-        var zoomImgH = (int)(srcImgH * zoomFactor / dpi);
+        // Rounding down the short side makes the next fit shrink the long side too.
+        var zoomImgW = Math.Ceiling(srcImgW * zoomFactor) / dpi;
+        var zoomImgH = Math.Ceiling(srcImgH * zoomFactor) / dpi;
 
 
         // 5. adjust the viewer size to fit the entire image
@@ -2569,13 +2571,11 @@ public partial class AppAPIProvider
         App.MainWindow.MinHeight = gapH + 50;
 
         // update window position and size
-        App.MainWindow.Position = new((int)(winBounds.X * dpi), (int)(winBounds.Y * dpi));
-        App.MainWindow.Width = winBounds.Width;
-        App.MainWindow.Height = winBounds.Height;
+        App.MainWindow.SetWindowFitBounds(new((int)(winBounds.X * dpi), (int)(winBounds.Y * dpi)), winBounds.Size, resetZoomMode);
 
         if (resetZoomMode)
         {
-            Viewer.SetZoomFactor(zoomFactor, false);
+            Viewer.SetZoomFactor(zoomFactor * previewScale, false);
         }
 
     }

@@ -81,6 +81,7 @@ public partial class PhotoRenderer : ICustomDrawOperation
 
     private readonly SKImageRef? _imgSource;
     private readonly SKImageRef? _imgRender;
+    private readonly SKImageRef.ImageLease? _fitMip;
     private readonly SKRect _srcRect;
     private readonly SKRect _destRect;
     private readonly SKSamplingOptions _samplingOptions;
@@ -126,12 +127,19 @@ public partial class PhotoRenderer : ICustomDrawOperation
 
             _srcRect = viewer.SrcRect.ToSKRect();
             _destRect = viewer.DestRect.ToSKRect();
-            _samplingOptions = SkiaCodec.ToSamplingOptions(viewer.CurrentInterpolation);
+            var interpolation = viewer.CurrentInterpolation;
+            _samplingOptions = SkiaCodec.ToSamplingOptions(interpolation);
             _tileCache = viewer._mipmapCache;
             _zoomFactor = viewer.ZoomFactor;
             _viewer = viewer;
             _dpi = (float)viewer.Dpi;
             _drawingArea = viewer.DrawingArea.ToSKRect();
+
+            if (_imgRender is null && viewer.IsWindowFitMode
+                && interpolation == ImageInterpolation.LinearMipmapNearest && Photo.UsesFitMip(_zoomFactor))
+            {
+                _fitMip = viewer.Photo?.AcquireFitMip(_imgSource?.Image);
+            }
 
             // claim first-draw ownership atomically so concurrent paints cannot process it twice
             _isFirstDraw = processFirstDrawFn is not null && viewer._isFirstDraw;
@@ -189,6 +197,7 @@ public partial class PhotoRenderer : ICustomDrawOperation
         // the frame was dropped before it rendered, so the next paint must do the first draw
         ReturnFirstDrawClaim();
 
+        _fitMip?.Dispose();
         _imgSource?.RequestDispose();
         _imgRender?.RequestDispose();
     }
@@ -317,10 +326,7 @@ public partial class PhotoRenderer : ICustomDrawOperation
                 PurgeEarlierGpuResources(grContext);
 
 
-                // draw the full image for first frame
-                canvas.Save();
-                canvas.DrawImage(imageRender, _srcRect, _destRect, _samplingOptions);
-                canvas.Restore();
+                DrawRaster(canvas, imageRender);
 
 
                 // process after first time drawing; the source identifies the frame this draw was for
@@ -342,9 +348,7 @@ public partial class PhotoRenderer : ICustomDrawOperation
 
                 if (imageRender is null || imageRender.IsDisposed()) return;
 
-                canvas.Save();
-                canvas.DrawImage(imageRender, _srcRect, _destRect, _samplingOptions);
-                canvas.Restore();
+                DrawRaster(canvas, imageRender);
             }
         }
         finally
@@ -354,6 +358,22 @@ public partial class PhotoRenderer : ICustomDrawOperation
         }
     }
 
+
+
+    /// <summary>
+    /// The first paint can use a smaller upload until the full render image is installed.
+    /// </summary>
+    private void DrawRaster(SKCanvas canvas, SKImage image)
+    {
+        var source = _srcRect;
+        if (_fitMip is not null)
+        {
+            image = _fitMip.Image;
+            source = new(source.Left / 2, source.Top / 2, source.Right / 2, source.Bottom / 2);
+        }
+
+        canvas.DrawImage(image, source, _destRect, _samplingOptions);
+    }
 
 
     /// <summary>

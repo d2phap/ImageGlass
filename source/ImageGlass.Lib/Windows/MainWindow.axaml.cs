@@ -49,6 +49,18 @@ public partial class MainWindow : PhWindow
     private const double MIN_RESTORE_HEIGHT = 100;
 
     public MainWindowModel VM => (MainWindowModel)DataContext!;
+    protected UI.Viewer.ViewerControl Viewer => PART_MainView.PART_Viewer;
+
+
+    /// <summary>
+    /// Applies the position and client size calculated by Window Fit.
+    /// </summary>
+    protected internal virtual void SetWindowFitBounds(PixelPoint position, Size size, bool resetZoomMode)
+    {
+        Position = position;
+        Width = size.Width;
+        Height = size.Height;
+    }
 
 
     public MainWindow()
@@ -56,7 +68,7 @@ public partial class MainWindow : PhWindow
         StartupTrace.Mark("MainWindow:InitComponent:begin");
         InitializeComponent();
         StartupTrace.Mark("MainWindow:InitComponent:end");
-        _status = new AppStatusInfo(PART_MainView.PART_Viewer);
+        _status = new AppStatusInfo(Viewer);
 
 
         // load window size & position
@@ -73,7 +85,7 @@ public partial class MainWindow : PhWindow
         // set zoom lock
         if (Core.Config.ZoomMode == UI.Viewer.ZoomMode.LockZoom)
         {
-            PART_MainView.PART_Viewer.ZoomFactor = Core.Config.ZoomLockValue / 100f;
+            Viewer.ZoomFactor = Core.Config.ZoomLockValue / 100f;
         }
 
         // events
@@ -339,7 +351,7 @@ public partial class MainWindow : PhWindow
         if (layout.Bounds is { } bounds) Core.Config.MainWindowBounds = bounds;
 
 
-        Core.Config.ZoomLockValue = PART_MainView.PART_Viewer.ZoomFactor * 100f;
+        Core.Config.ZoomLockValue = Viewer.ZoomFactor * 100f;
         Core.Config.LastSeenImagePath = Core.Config.EnableLastSeenImage
             ? Core.Photos.CurrentFilePath
             : string.Empty;

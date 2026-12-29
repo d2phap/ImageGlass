@@ -16,6 +16,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+using Avalonia;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -93,7 +94,7 @@ public partial class PhotoManager
     /// <summary>
     /// Starts a background cache pass around the given center index, cancelling any pass already running.
     /// </summary>
-    public void RequestCacheAround(int centerIndex)
+    public void RequestCacheAround(int centerIndex, PixelSize fitArea = default)
     {
         // skip caching during quick browsing (user is holding arrow keys)
         if (IsQuickBrowsing) return;
@@ -114,7 +115,7 @@ public partial class PhotoManager
 
         // run on a dedicated thread to avoid thread pool starvation
         _ = Task.Factory.StartNew(
-            () => RunCacheAroundAsync(centerIndex, isSlideshow, token),
+            () => RunCacheAroundAsync(centerIndex, isSlideshow, token, fitArea),
             token,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default);
@@ -224,7 +225,8 @@ public partial class PhotoManager
     /// <summary>
     /// Core caching loop: expands outward from the center until the memory budget is spent or the list runs out.
     /// </summary>
-    internal async Task RunCacheAroundAsync(int centerIndex, bool isSlideshow, CancellationToken token)
+    internal async Task RunCacheAroundAsync(int centerIndex, bool isSlideshow, CancellationToken token,
+        PixelSize fitArea = default)
     {
         try
         {
@@ -349,6 +351,15 @@ public partial class PhotoManager
             // evict whatever the budget did not keep, whichever codec decoded it; the viewer owns center/current
             var keepIndexes = new HashSet<int>(newCachedSet) { centerIndex, CurrentIndex };
             UnloadPhotosOutside(keepIndexes, null, keepCurrent: true);
+
+            // Full frames take priority over optional Window Fit mip levels.
+            if (isSlideshow || fitArea == default) return;
+            foreach (var idx in newCachedSet)
+            {
+                if (token.IsCancellationRequested || usedMemory >= maxMemoryBytes) break;
+                if (idx == CurrentIndex || Get(idx) is not { } photo) continue;
+                usedMemory += photo.PrepareFitMip(fitArea, maxMemoryBytes - usedMemory);
+            }
         }
         catch (OperationCanceledException) { /* expected on navigation */ }
         catch (Exception ex)

@@ -880,7 +880,7 @@ public partial class MainWindowView : PhControl
 
         // start loading path with the foreground shell
         PrepareLoadPhotoList([pathToLoad],
-            currentFilePath: null, disposeForegroundShell: false, reloadInitPhoto: true);
+            currentFilePath: null, disposeForegroundShell: false, reloadInitPhoto: true, isStartup: true);
     }
 
 
@@ -888,7 +888,7 @@ public partial class MainWindowView : PhControl
     /// Lands on the last photo of the loaded list instead of the first. The list order is only
     /// known after the search runs (it may come from Explorer), so the choice can't be a path.
     /// </param>
-    public void PrepareLoadPhotoList(ICollection<string> inputPaths, string? currentFilePath, bool disposeForegroundShell, bool reloadInitPhoto, bool selectLastPhoto = false)
+    public void PrepareLoadPhotoList(ICollection<string> inputPaths, string? currentFilePath, bool disposeForegroundShell, bool reloadInitPhoto, bool selectLastPhoto = false, bool isStartup = false)
     {
         _selectLastOnSearch = selectLastPhoto;
 
@@ -903,7 +903,11 @@ public partial class MainWindowView : PhControl
             : null;
 
 
-        Dispatcher.UIThread.Post(async () =>
+        // Start decoding while the first window layout is being painted.
+        if (isStartup) StartSearch();
+        else Dispatcher.UIThread.Post(StartSearch);
+
+        void StartSearch()
         {
             // resolve first: a shortcut must contribute its target's type, never ".lnk"
             var resolvedPaths = inputPaths.Select(BHelper.ResolvePath).ToList();
@@ -931,9 +935,9 @@ public partial class MainWindowView : PhControl
 
             if (reloadInitPhoto && initPhoto is not null)
             {
-                _ = ViewPhotoAsync(initPhoto);
+                _ = ViewPhotoAsync(initPhoto, isStartup: isStartup);
             }
-        });
+        }
     }
 
 
@@ -1025,8 +1029,8 @@ public partial class MainWindowView : PhControl
     }
 
 
-    public async Task ViewPhotoAsync(Photo? photo, bool useCache = true, bool scrollToThumbnail = true, bool resetZoom = true,
-        TransitionRequest? transition = null)
+    public Task ViewPhotoAsync(Photo? photo, bool useCache = true, bool scrollToThumbnail = true, bool resetZoom = true,
+        TransitionRequest? transition = null, bool isStartup = false)
     {
         // Sequential mode: close the navigation gate here, not inside the post below,
         // so the next key repeat already sees a load in flight
@@ -1048,7 +1052,11 @@ public partial class MainWindowView : PhControl
             photo.ReadOptions = PhotoReadOptions.FromConfig(photo.GetDefaultFrameIndex());
         }
 
-        Dispatcher.UIThread.Post(async () =>
+        if (isStartup) Load();
+        else Dispatcher.UIThread.Post(Load);
+        return Task.CompletedTask;
+
+        async void Load()
         {
             try
             {
@@ -1081,10 +1089,11 @@ public partial class MainWindowView : PhControl
                 if (isSequential) Interlocked.Decrement(ref _sequentialLoadDepth);
             }
 
-            // trigger background caching of adjacent photos
-            // after the current photo finishes loading
-            Core.Photos.RequestCacheAround(Core.Photos.CurrentIndex);
-        });
+            var fitArea = PART_Viewer.IsWindowFitMode && PART_Viewer.InterpolationScaleDown == ImageInterpolation.LinearMipmapNearest
+                ? App.MainWindow.Screens.ScreenFromWindow(App.MainWindow)?.WorkingArea.Size
+                : null;
+            Core.Photos.RequestCacheAround(Core.Photos.CurrentIndex, fitArea ?? default);
+        }
     }
 
 

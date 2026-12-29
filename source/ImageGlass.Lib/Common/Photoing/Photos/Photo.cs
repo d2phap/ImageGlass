@@ -68,6 +68,8 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
     private SKImage? _displayFrame;
     private SKImage? _displayFrameSource;
     private DisplayColorPass? _displayFramePass;
+    private SKImageRef? _fitMip;
+    private SKImage? _fitMipSource;
 
     // set once a viewer takes the frame: it may free it from then on, so no cache pass reads it
     private bool _isDisplayClaimed;
@@ -740,6 +742,8 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
             _displayFrame = null;
             _displayFrameSource = null;
             _displayFramePass = null;
+            SKImageRef.Set(ref _fitMip, null);
+            _fitMipSource = null;
             _isDisplayClaimed = false;
         }
 
@@ -780,11 +784,77 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
         {
             lock (_lock)
             {
-                var frame = _displayFrame;
-                if (frame.IsDisposed()) return 0;
-
-                return (long)frame.Width * frame.Height * frame.ColorType.GetBytesPerPixel();
+                return FrameBytes(_displayFrame) + FrameBytes(_fitMip?.Image);
             }
+        }
+    }
+
+
+    /// <summary>
+    /// Counts the decoded pixels held by a live frame.
+    /// </summary>
+    private static long FrameBytes(SKImage? frame)
+        => frame.IsDisposed() ? 0 : (long)frame.Width * frame.Height * frame.ColorType.GetBytesPerPixel();
+
+
+    /// <summary>
+    /// Nearest mip sampling selects level one or smaller below half a level of minification.
+    /// </summary>
+    internal static bool UsesFitMip(double zoom) => zoom > 0 && zoom < Math.Sqrt(0.5);
+
+
+    /// <summary>
+    /// Prepares the first mip level while a cached frame is still owned by the photo.
+    /// </summary>
+    internal long PrepareFitMip(PixelSize fitArea, long availableBytes)
+    {
+        if (!_displayFrameGate.Wait(0)) return 0;
+        try
+        {
+            SKImage source;
+            lock (_lock)
+            {
+                if (_isDisplayClaimed || _fitMip is not null || State != PhotoState.Loaded
+                    || Error is not null || Metadata.FrameCount > 1
+                    || (_displayFrame ?? Bitmap) is not SKImage frame || frame.IsDisposed()) return 0;
+                source = frame;
+            }
+
+            var info = source.Info;
+            var zoom = Math.Min((double)fitArea.Width / info.Width, (double)fitArea.Height / info.Height);
+            if (!UsesFitMip(zoom) || info.Width % 2 != 0 || info.Height % 2 != 0) return 0;
+
+            // A linear sample at the center of each 2x2 block gives its box average.
+            var mipInfo = info.WithSize(info.Width / 2, info.Height / 2);
+            var bytes = (long)mipInfo.Width * mipInfo.Height * mipInfo.BytesPerPixel;
+            if (bytes > availableBytes) return 0;
+
+            using var bitmap = new SKBitmap(mipInfo);
+            using var pixels = bitmap.PeekPixels();
+            if (pixels is null || !source.ScalePixels(pixels, new SKSamplingOptions(SKFilterMode.Linear))) return 0;
+            lock (_lock)
+            {
+                if (!ReferenceEquals(_displayFrame ?? Bitmap, source)) return 0;
+                SKImageRef.Set(ref _fitMip, SkiaCodec.ToSKImageNoCopy(bitmap));
+                _fitMipSource = source;
+            }
+            return bytes;
+        }
+        finally
+        {
+            _displayFrameGate.Release();
+        }
+    }
+
+
+    /// <summary>
+    /// Leases the mip only for the unmodified frame it was built from.
+    /// </summary>
+    internal SKImageRef.ImageLease? AcquireFitMip(SKImage? frame)
+    {
+        lock (_lock)
+        {
+            return ReferenceEquals(frame, _fitMipSource) ? _fitMip?.Acquire() : null;
         }
     }
 

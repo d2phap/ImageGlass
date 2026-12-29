@@ -27,6 +27,15 @@ DisplayConfigGetDeviceInfo
 
 
 DwmSetWindowAttribute
+DwmFlush
+WM_WINDOWPOSCHANGING
+WINDOWPOS
+ShowWindow
+IsWindowVisible
+SetForegroundWindow
+SetWindowRgn
+CreateRectRgn
+GetWindowRect
 
 SendMessage
 WM_SETICON

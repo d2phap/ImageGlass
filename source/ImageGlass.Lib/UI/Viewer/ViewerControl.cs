@@ -270,6 +270,15 @@ public partial class ViewerControl : PhControl
                 return;
             }
 
+            // A deferred refit can replace the first paint before it reaches the renderer.
+            if (IsWindowFitMode && (_isPreviewing || _isFirstDraw) && !_zooming.IsManual)
+            {
+                DrawingArea = Bounds.Deflate(Padding);
+                SetZoomMode(zoomedByResizing: true);
+                InvalidateVisual();
+                return;
+            }
+
             Dispatcher.UIThread.Post(() =>
             {
                 DrawingArea = Bounds.Deflate(Padding);
@@ -766,6 +775,7 @@ public partial class ViewerControl : PhControl
         {
             _pinchTarget = null;
             CancelPreview();
+            _isPreviewing.SetFalse();
             StopAnimator();
             SourceKind = PhotoSource.None;
             Photo?.CancelLoading();
@@ -981,7 +991,6 @@ public partial class ViewerControl : PhControl
 
         SKImage? imgPreview = null;
         var token = _cancelPreview?.Token ?? default;
-        var hasPreview = false;
 
 
         // 2. try to get the preview bitmap
@@ -997,90 +1006,58 @@ public partial class ViewerControl : PhControl
             else
             {
                 PhotoTrace.Mark("viewer:preview-source", e.Photo.FilePath, "preview-provider");
-                var previewHeight = Math.Min(Math.Min(DrawingArea.Height, e.Metadata.Height), 700);
+                // The startup load can precede the first layout pass.
+                var height = DrawingArea.Height > 0 ? DrawingArea.Height : Bounds.Height;
+                var previewHeight = Math.Min(height > 0 ? height : 700, Math.Min(e.Metadata.Height, 700));
                 imgPreview = await Core.PreviewProvider.GetPreviewAsync(e.Metadata, previewHeight, token);
-            }
-            hasPreview = imgPreview is not null;
-
-            // cancel if requested
-            if (token.IsCancellationRequested)
-            {
-                HandleCancelLoading();
-                return;
-            }
-
-            if (hasPreview)
-            {
-                // get thumbnail size
-                var prevWidth = imgPreview?.Width ?? (int)e.Metadata.Width;
-                var prevHeight = imgPreview?.Height ?? (int)e.Metadata.Height;
-                BitmapSize = new(prevWidth, prevHeight);
-
-                // cancel if requested
-                if (token.IsCancellationRequested)
-                {
-                    HandleCancelLoading();
-                    return;
-                }
             }
         }
         catch
         {
-            HandleCancelLoading();
+            imgPreview?.Dispose();
+            imgPreview = null;
         }
 
-
-        // 3. calculate viewport of preview
-        if (hasPreview)
+        if (token.IsCancellationRequested || !ReferenceEquals(e.Photo, Photo))
         {
-            lock (_lock)
+            imgPreview?.Dispose();
+            return;
+        }
+
+        lock (_lock)
+        {
+            _isPreviewing.Set(imgPreview is not null);
+            if (imgPreview is not null)
             {
-                // set preview source
+                BitmapSize = new(imgPreview.Width, imgPreview.Height);
                 SKImageRef.Set(ref _imgSource, imgPreview);
-
-                var desiredSrcZoomFactor = CalculateZoomFactor(ZoomMode, e.Metadata.Width, e.Metadata.Height);
-
-                // the preview is a shrunken copy of the source, so scale it back up by however
-                // much it was shrunk; it then covers the exact area the full image will
-                var previewToSrcScale = GetPreviewToSourceScale(BitmapSize, e.Metadata);
-                var previewZoomFactor = desiredSrcZoomFactor * previewToSrcScale;
-
-                SetZoomFactor(previewZoomFactor, false);
+                SetZoomMode();
+                InvalidateVisual();
             }
         }
 
 
         PhotoTrace.Mark("viewer:preview-done", e.Photo.FilePath,
-            hasPreview ? $"{BitmapSize.Width}x{BitmapSize.Height}" : "no-preview");
+            imgPreview is not null ? $"{BitmapSize.Width}x{BitmapSize.Height}" : "no-preview");
 
         // raise event
-        _isPreviewing.Set(hasPreview);
         OnPhotoLoading(e);
-
-
-        void HandleCancelLoading()
-        {
-            hasPreview = false;
-            imgPreview?.Dispose();
-            imgPreview = null;
-        }
     }
 
 
     /// <summary>
-    /// Gets how many times the preview bitmap was shrunk from the full-size photo, so the preview
-    /// can be drawn over the exact area the full image is going to occupy.
+    /// Fits previews and full frames to the same source dimensions.
     /// </summary>
-    private static double GetPreviewToSourceScale(Size previewSize, PhotoMetadata meta)
+    internal (Size Size, double Scale) GetZoomSource(Size bitmapSize)
     {
-        if (previewSize.Width <= 0 || previewSize.Height <= 0) return 1;
-        if (meta.Width == 0 || meta.Height == 0) return 1;
+        if (!_isPreviewing || bitmapSize.IsEmpty || Photo?.Metadata is not { Width: > 0, Height: > 0 } meta)
+            return (bitmapSize, 1);
 
-        var widthScale = meta.Width / previewSize.Width;
-        var heightScale = meta.Height / previewSize.Height;
+        var widthScale = meta.Width / bitmapSize.Width;
+        var heightScale = meta.Height / bitmapSize.Height;
 
-        // Min keeps the preview inside the final footprint when the aspect ratios differ slightly
-        return Math.Max(1, Math.Min(widthScale, heightScale));
+        // Thumbnail rounding can change the aspect ratio slightly.
+        return (new(meta.Width, meta.Height), Math.Max(1, Math.Min(widthScale, heightScale)));
     }
 
 
@@ -1139,9 +1116,6 @@ public partial class ViewerControl : PhControl
                     PhotoTrace.Mark("viewer:loaded-source", e.Photo.FilePath,
                         $"animator ({skAnimator.GetType().Name})");
 
-                    // update bitmap size
-                    BitmapSize = e.Photo.Size;
-
                     animator = skAnimator;
                     hasSource = true;
                 }
@@ -1149,9 +1123,6 @@ public partial class ViewerControl : PhControl
                 else
                 {
                     PhotoTrace.Mark("viewer:loaded-source", e.Photo.FilePath, "single-frame");
-
-                    // update bitmap size
-                    BitmapSize = e.Photo.Size;
 
                     var frameToLoad = (uint)Math.Max(0, e.Photo.FrameIndex);
                     imgFrame = await e.Photo.GetFrameAsync(frameToLoad);

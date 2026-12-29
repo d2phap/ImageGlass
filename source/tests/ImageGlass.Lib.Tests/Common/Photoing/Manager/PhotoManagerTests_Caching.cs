@@ -16,6 +16,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+using Avalonia;
 using ImageGlass.Common.Photoing;
 using ImageGlass.Lib.Tests.Common.Photoing.Codecs.Registry;
 using SkiaSharp;
@@ -184,6 +185,33 @@ public partial class PhotoManagerTests
 
         Assert.Equal(expectedBytes, manager.Items[1].DisplayFrameBytes);
         Assert.Equal((double)budget, manager.CachedMemoryMb);
+    }
+
+
+    /// <summary>
+    /// Window Fit uses leftover memory only after the full-resolution neighbors fit.
+    /// </summary>
+    [Theory]
+    [InlineData(9, 1024, 0)]
+    [InlineData(10, 1024, 1)]
+    [InlineData(11, 1024, 2)]
+    [InlineData(11, 1600, 0)]
+    [InlineData(11, 0, 0)]
+    public async Task CacheAround_BudgetsWindowFitLevels(uint budget, int workWidth, int levels)
+    {
+        using var manager = new TestManager();
+        manager.Settings.CacheMaxMemoryInMb = budget;
+        manager.Items.Add(new Photo(PhotoTestFiles.Image(512, 512)));
+        manager.Items.Add(new Photo(PhotoTestFiles.Image(2048, 512)));
+        manager.Items.Add(new Photo(PhotoTestFiles.Image(2048, 512)));
+        manager.Select(0);
+
+        var area = workWidth == 0 ? default : new PixelSize(workWidth, 1080);
+        await manager.RunCacheAroundAsync(0, false, TestContext.Current.CancellationToken, area);
+
+        Assert.Equal(2, manager.CachedIndexSnapshot.Length);
+        Assert.Equal(levels * 1024L * 1024, manager.Items.Sum(p => p.DisplayFrameBytes));
+        Assert.Equal(9d + levels, manager.CachedMemoryMb);
     }
 
 

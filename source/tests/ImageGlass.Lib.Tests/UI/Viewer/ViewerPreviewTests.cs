@@ -1,0 +1,124 @@
+/*
+ImageGlass - A Fast, Seamless Photo Viewer
+Copyright (C) 2010 - 2027 DUONG DIEU PHAP
+Project homepage: https://imageglass.org
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+using Avalonia;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using ImageGlass.Common.Photoing;
+using ImageGlass.Lib.Tests.Common.Extensions;
+using ImageGlass.UI.Viewer;
+using ImageGlass.UI.Viewer.ZoomAndPan;
+using System;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace ImageGlass.Lib.Tests.UI.Viewer;
+
+
+[Collection<DrawingCollection>]
+public sealed class ViewerPreviewTests(DrawingSession session) : IClassFixture<DrawingSession>
+{
+    /// <summary>
+    /// Window Fit must see the oriented source dimensions on the first preview zoom.
+    /// </summary>
+    [Theory]
+    [InlineData(4800, 2700, 768, 432)]
+    [InlineData(2700, 4800, 338, 600)]
+    [InlineData(800, 500, 800, 500)]
+    public Task PreviewFitsBeforeFullDecode(int width, int height, int thumbWidth, int thumbHeight)
+        => session.RunAsync(() =>
+        {
+            using var photo = new PreviewPhoto();
+            photo.Metadata.Width = (uint)width;
+            photo.Metadata.Height = (uint)height;
+            photo.GalleryThumbnail = new WriteableBitmap(new PixelSize(thumbWidth, thumbHeight),
+                new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+
+            var viewer = new ViewerControl { IsWindowFitMode = true };
+            viewer.ShouldLoadFullResolution.SetFalse();
+            ViewerZoomEventArgs? firstZoom = null;
+            viewer.ZoomChanged += (_, e) => firstZoom ??= e;
+
+            var load = viewer.SetPhotoAsync(photo);
+            Assert.True(load.IsCompletedSuccessfully, load.Exception?.ToString());
+            Assert.NotNull(firstZoom);
+            Assert.True(firstZoom.IsPreviewingImage);
+            Assert.True(firstZoom.IsZoomModeChange);
+            Assert.Equal(ZoomChangeSource.ZoomMode, firstZoom.ChangeSource);
+
+            var (size, scale) = viewer.GetZoomSource(viewer.BitmapSize);
+            Assert.Equal(new Size(width, height), size);
+            Assert.Equal(Math.Min((double)width / thumbWidth, (double)height / thumbHeight), scale);
+
+            viewer.Measure(size);
+            viewer.Arrange(new Rect(size));
+            Assert.Equal(new Rect(size), viewer.DrawingArea);
+            Assert.Equal(scale, viewer.ZoomFactor, 6);
+            Assert.Equal(thumbWidth * scale, viewer.DestRect.Width, 6);
+            Assert.Equal(thumbHeight * scale, viewer.DestRect.Height, 6);
+
+            var half = size / 2;
+            viewer.Measure(half);
+            viewer.Arrange(new Rect(half));
+            Assert.Equal(new Rect(half), viewer.DrawingArea);
+            Assert.Equal(scale / 2, viewer.ZoomFactor, 6);
+
+            viewer.SetZoomMode(ZoomMode.LockZoom);
+            Assert.Equal(scale / 2, viewer.ZoomFactor, 6);
+
+            var thumbnailSize = viewer.BitmapSize;
+            viewer.UnloadPhoto();
+            Assert.Equal((thumbnailSize, 1d), viewer.GetZoomSource(thumbnailSize));
+        });
+
+
+    /// <summary>
+    /// A skipped preview must leave Window Fit and the current zoom alone.
+    /// </summary>
+    [Theory]
+    [InlineData(false, ZoomMode.AutoZoom)]
+    [InlineData(true, ZoomMode.LockZoom)]
+    public Task SkippedPreviewKeepsZoom(bool enablePreview, ZoomMode mode)
+        => session.RunAsync(() =>
+        {
+            using var photo = new PreviewPhoto();
+            var viewer = new ViewerControl { EnableImagePreview = enablePreview, IsWindowFitMode = true, ZoomMode = mode };
+            viewer.ShouldLoadFullResolution.SetFalse();
+            viewer.SetZoomFactor(0.75, false);
+            var zoomChanged = false;
+            viewer.ZoomChanged += (_, _) => zoomChanged = true;
+
+            var load = viewer.SetPhotoAsync(photo);
+            Assert.True(load.IsCompletedSuccessfully, load.Exception?.ToString());
+            Assert.False(zoomChanged);
+            Assert.Equal(default, viewer.BitmapSize);
+            Assert.Equal(0.75, viewer.ZoomFactor);
+            viewer.UnloadPhoto();
+        });
+
+
+    private sealed class PreviewPhoto : Photo
+    {
+        /// <summary>
+        /// Supplies a cached gallery preview without touching the file system.
+        /// </summary>
+        public override Task LoadAsync(bool useCache, Func<PhotoLoadingEventArgs, Task>? handleProgressFn = null,
+            bool skipLoadingEvent = false)
+            => handleProgressFn!(new(PhotoState.Preview, this, default));
+    }
+}

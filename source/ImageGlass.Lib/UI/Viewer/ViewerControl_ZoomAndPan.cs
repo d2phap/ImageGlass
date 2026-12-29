@@ -711,7 +711,11 @@ public partial class ViewerControl
         _zooming.ZoomedPoint = new();
 
         _zooming.Mode = effectiveMode;
-        _zooming.Factor = CalculateZoomFactor(_zooming.Mode, BitmapSize.Width, BitmapSize.Height);
+        if (effectiveMode != ZoomMode.LockZoom && !DrawingArea.IsEmpty)
+        {
+            var (sourceSize, scale) = GetZoomSource(BitmapSize);
+            _zooming.Factor = CalculateZoomFactor(effectiveMode, sourceSize.Width, sourceSize.Height) * scale;
+        }
         _zooming.IsManual = isManualZoom;
 
 

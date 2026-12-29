@@ -304,10 +304,7 @@ public partial class ViewerControl
 
 
         // 2. a preview is drawn over the footprint of the full image, same as in the source
-        var meta = source.Photo?.Metadata;
-        var isPreviewing = source._isPreviewing && meta is not null && meta.Width > 0 && meta.Height > 0;
-        var fullSize = isPreviewing ? new Size(meta!.Width, meta.Height) : bitmapSize;
-        var previewScale = isPreviewing ? GetPreviewToSourceScale(bitmapSize, meta!) : 1d;
+        var (fullSize, previewScale) = source.GetZoomSource(bitmapSize);
 
 
         // 3. not following the source: fit the photo by the mirror's own zoom mode

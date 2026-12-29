@@ -73,6 +73,35 @@ public static class Win32WindowApi
 
 
     /// <summary>
+    /// Keeps a fullscreen window active for layout while hiding its first paint.
+    /// </summary>
+    public static unsafe void SetCloaked(nint handle, bool cloaked)
+    {
+        var value = cloaked ? 1 : 0;
+        _ = PInvoke.DwmSetWindowAttribute(new HWND(handle),
+            DWMWINDOWATTRIBUTE.DWMWA_CLOAK, &value, sizeof(int));
+    }
+
+
+    /// <summary>
+    /// Clips an expanding window to the area its current surface covers.
+    /// </summary>
+    public static bool ClipToCurrentSize(nint handle)
+    {
+        var hwnd = new HWND(handle);
+        if (!PInvoke.GetWindowRect(hwnd, out var bounds)) return false;
+
+        var region = PInvoke.CreateRectRgn(0, 0, bounds.right - bounds.left, bounds.bottom - bounds.top);
+        if (region.IsNull) return false;
+
+        // Windows owns the region only when SetWindowRgn succeeds.
+        if (PInvoke.SetWindowRgn(hwnd, region, false) != 0) return true;
+        PInvoke.DeleteObject(region);
+        return false;
+    }
+
+
+    /// <summary>
     /// Sets window backdrop.
     /// </summary>
     public static void SetWindowBackdrop(nint wndHandle, SystemBackdropType type = SystemBackdropType.Auto)

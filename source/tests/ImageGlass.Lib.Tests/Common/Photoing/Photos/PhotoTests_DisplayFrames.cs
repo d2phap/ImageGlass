@@ -16,6 +16,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+using Avalonia;
 using ImageGlass.Common.Extensions;
 using ImageGlass.Common.Photoing;
 using SkiaSharp;
@@ -28,6 +29,73 @@ namespace ImageGlass.Lib.Tests.Common.Photoing.Photos;
 
 public partial class PhotoTests
 {
+    /// <summary>
+    /// A renderer can finish its leased mip after navigation without substituting it for an edit.
+    /// </summary>
+    [Fact]
+    public void FitMip_TracksSourceAndSurvivesUnload()
+    {
+        var source = PhotoTestFiles.Image(8, 4);
+        using var photo = new Photo(source);
+        using var edit = PhotoTestFiles.Image(8, 4, SKColors.Blue);
+        var area = new PixelSize(4, 4);
+
+        Assert.Equal(32, photo.PrepareFitMip(area, 32));
+        Assert.Equal(0, photo.PrepareFitMip(area, 32));
+        Assert.Null(photo.AcquireFitMip(edit));
+        using var lease = photo.AcquireFitMip(source);
+        Assert.NotNull(lease);
+        Assert.Same(source, photo.Bitmap);
+        Assert.Equal(4, lease.Image.Width);
+        Assert.Equal(2, lease.Image.Height);
+
+        photo.UnloadBitmap();
+        Assert.Null(photo.AcquireFitMip(source));
+        Assert.Equal(0, photo.DisplayFrameBytes);
+        Assert.False(lease.Image.IsDisposed());
+        lease.Dispose();
+        Assert.True(lease.Image.IsDisposed());
+    }
+
+
+    /// <summary>
+    /// Color-managed views use a mip from the display copy and retain the original for edits.
+    /// </summary>
+    [Fact]
+    public async Task FitMip_UsesPreparedDisplayFrame()
+    {
+        using var profile = SKColorSpace.CreateSrgbLinear();
+        var pass = new DisplayColorPass(false, HdrTransferFunction.None, 0, null, profile);
+        var source = PhotoTestFiles.Image(8, 4);
+        using var photo = new Photo(source);
+        await photo.PrepareDisplayFrameAsync(pass, TestContext.Current.CancellationToken);
+        var area = new PixelSize(4, 4);
+        Assert.Equal(32, photo.PrepareFitMip(area, 32));
+        Assert.Equal(160, photo.DisplayFrameBytes);
+        Assert.Null(photo.AcquireFitMip(source));
+
+        using var display = await photo.TakeDisplayFrameAsync(source, pass);
+        Assert.NotNull(display);
+        using var lease = photo.AcquireFitMip(display);
+        Assert.NotNull(lease);
+        Assert.True(SKColorSpace.Equal(profile, lease.Image.ColorSpace));
+        Assert.Equal(32, photo.DisplayFrameBytes);
+        Assert.Same(source, photo.Bitmap);
+    }
+
+
+    /// <summary>
+    /// Manual zoom can switch back to the full texture before reaching actual size.
+    /// </summary>
+    [Theory]
+    [InlineData(0.5, true)]
+    [InlineData(0.70, true)]
+    [InlineData(0.71, false)]
+    [InlineData(1, false)]
+    public void FitMip_FollowsNearestMipLevel(double zoom, bool expected)
+        => Assert.Equal(expected, Photo.UsesFitMip(zoom));
+
+
     /// <summary>
     /// The display copy transfers once, leaving the original available for editing and saving.
     /// </summary>
