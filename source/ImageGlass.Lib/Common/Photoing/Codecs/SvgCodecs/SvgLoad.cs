@@ -21,6 +21,7 @@ using ImageGlass.Common.Types;
 using SkiaSharp;
 using Svg.Skia;
 using System;
+using System.Diagnostics;
 using System.Threading;
 
 namespace ImageGlass.Common.Photoing;
@@ -152,8 +153,12 @@ internal sealed class SvgLoad(string filePath) : IDisposable
 
         var size = SvgCodec.GetIntrinsicSize(picture);
         PhotoTrace.Mark("svg:fallback", filePath);
+        var start = Stopwatch.GetTimestamp();
         var fallback = SvgCodec.RasterizeThumbnail(picture, 1024);
-        _vector = new SkiaVectorSource(_document, size, fallback);
+        _vector = new SkiaVectorSource(_document, size, fallback)
+        {
+            FallbackRenderTime = Stopwatch.GetElapsedTime(start),
+        };
         _document = null;
         _fallback?.Dispose();
         _fallback = _vector.FallbackRef?.Acquire();

@@ -479,6 +479,10 @@ Occurs in `Program.cs` before Avalonia app setup (Linux/Mac have equivalent regi
 - `TryGetCachedThumbnailAsync` must not decode: Win32 implements it with `SIIGBF_INCACHEONLY`, and the base returns `null`, so Linux/macOS have only the disk tier. Pass `skipPlatformCache` down to `GetThumbnailAsync`/`GetPreviewAsync` when the caller already probed, or the same shell query runs twice per photo.
 - `GalleryThumbnail` is assigned on the UI thread (`ShowGalleryThumbnailAsync`) because the compiled binding writes `Image.Source` on whichever thread raises `PropertyChanged`.
 
+### Static SVG zoom and pan
+- `SvgLoad` times the first raster. For static pictures that take at least 16 ms and have fallback pixels, `PhotoRenderer.RenderVector` draws the last detailed area and fills uncovered parts from the fallback. Simple SVGs and SMIL animations use the live picture directly.
+- Each viewer and mirror owns its own `SvgViewportCache`. After 100 ms without a viewport change, one worker replays the recorded picture outside the viewer lock. It keeps a 384-device-pixel pan margin where possible and caps the surface at 16 megapixels and 8192 pixels per side. The cache owns its recording independently of the source document, so navigation can release the document without waiting.
+
 ### 6. Color Management (`Config.ColorProfile`)
 - The display profile is applied at **two** points; never let both hit the same pixels:
   - **Decode-time (Magick only)**: `MagickCodec.ProcessMagickImage__()` bakes it via `TransformColorSpace`; runs only when `MagickCodecAdapter` decodes (Skia decode applies no profile).

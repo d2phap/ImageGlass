@@ -16,6 +16,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+using Avalonia.Threading;
 using ImageGlass.Common.Photoing;
 using ImageGlass.Common.Types;
 using SkiaSharp;
@@ -37,6 +38,15 @@ public partial class ViewerControl
     /// </summary>
     internal SKSvg? _svgDocument;
 
+    internal SvgViewportCache? _svgCache;
+
+
+    /// <summary>
+    /// Schedules a paint when the background raster is ready.
+    /// </summary>
+    private void InvalidateSvgViewport()
+        => Dispatcher.UIThread.Post(InvalidateVisual, DispatcherPriority.Render);
+
 
     /// <summary>
     /// Disposes vector-specific resources.
@@ -44,6 +54,8 @@ public partial class ViewerControl
     /// </summary>
     private void DisposeVectorResources()
     {
+        _svgCache?.Dispose();
+        _svgCache = null;
         _svgPicture = null;
         _svgDocument?.Dispose();
         _svgDocument = null;
@@ -65,6 +77,10 @@ public partial class ViewerControl
         // take ownership of the SVG document and picture
         _svgDocument = vectorSource.SvgDocument;
         _svgPicture = vectorSource.VectorPicture;
+        if (vectorSource.NeedsViewportCache)
+        {
+            _svgCache = new SvgViewportCache(_svgPicture, InvalidateSvgViewport);
+        }
 
         // prevent Photo.UnloadBitmap() from disposing our SVG
         vectorSource.SvgDocument = null;

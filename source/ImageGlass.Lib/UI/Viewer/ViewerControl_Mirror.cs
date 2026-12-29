@@ -41,6 +41,7 @@ public partial class ViewerControl
 
     // the vector document the mirror's viewport was computed for; read by PhotoRenderer
     internal SKSvg? _mirrorSvgDocument;
+    internal SvgViewportCache? _mirrorSvgCache;
 
     // the mirror pans just enough to keep the reveal point this share of its shorter side inside its edges
     private const double REVEAL_MARGIN_RATIO = 0.1;
@@ -201,6 +202,8 @@ public partial class ViewerControl
         SetSharedTileCache(null);
         DisposeOwnTileCache();
         _pendingTileSource = null;
+        _mirrorSvgCache?.Dispose();
+        _mirrorSvgCache = null;
         _mirrorSvgDocument = null;
     }
 
@@ -269,6 +272,13 @@ public partial class ViewerControl
         lock (source._lock)
         {
             svgDocument = source.IsVectorSource() ? source._svgDocument : null;
+            if (!ReferenceEquals(_mirrorSvgDocument, svgDocument))
+            {
+                _mirrorSvgCache?.Dispose();
+                _mirrorSvgCache = svgDocument is not null && source._svgCache is not null
+                    ? new SvgViewportCache(source._svgPicture!, InvalidateSvgViewport)
+                    : null;
+            }
             var drawnImage = showTransforms
                 ? source._imgRender ?? source._imgSource
                 : source._imgSource;

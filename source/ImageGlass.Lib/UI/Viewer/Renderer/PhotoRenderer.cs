@@ -95,6 +95,7 @@ public partial class PhotoRenderer : ICustomDrawOperation
     private readonly bool _isMirror;
     private readonly ViewerControl? _mirror;
     private readonly SKSvg? _mirrorSvgDocument;
+    private readonly SvgViewportCache? _mirrorSvgCache;
 
 
     #region Public Properties
@@ -173,10 +174,11 @@ public partial class PhotoRenderer : ICustomDrawOperation
         _dpi = (float)mirror.Dpi;
         _drawingArea = mirror.DrawingArea.ToSKRect();
         _mirrorSvgDocument = mirror._mirrorSvgDocument;
+        _mirrorSvgCache = mirror._mirrorSvgCache;
 
         lock (_lock)
         {
-            // a vector photo draws its live picture, never the rasterized fallback
+            // Vector frames read the current document and its fallback together under the source lock.
             if (_mirrorSvgDocument is not null) return;
 
             _imgSource = source._imgSource;
@@ -574,6 +576,13 @@ public partial class PhotoRenderer : ICustomDrawOperation
     {
         // the animation may have disposed the picture since the caller's null-check
         if (picture.IsDisposed()) return;
+
+        var cache = _isMirror ? _mirrorSvgCache : _viewer._svgCache;
+        if (cache is not null && _viewer._imgSource?.Image is { } fallback)
+        {
+            cache.Draw(canvas, fallback, _srcRect, _destRect, (float)_zoomFactor);
+            return;
+        }
 
         // compute transform: map SVG CullRect to destRect, accounting for srcRect (pan/zoom)
         var transform = ViewerControl.ComputeVectorTransform(_srcRect, _destRect);

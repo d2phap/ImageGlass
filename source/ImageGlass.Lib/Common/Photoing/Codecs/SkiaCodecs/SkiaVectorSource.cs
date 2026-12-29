@@ -20,6 +20,7 @@ using Avalonia;
 using ImageGlass.Common.Types;
 using SkiaSharp;
 using Svg.Skia;
+using System;
 
 namespace ImageGlass.Common.Photoing;
 
@@ -49,6 +50,12 @@ public sealed class SkiaVectorSource : PhDisposable
     public SKImage? RasterizedFallback => FallbackRef?.Image;
 
     internal SKImageRef? FallbackRef { get; }
+
+    internal TimeSpan FallbackRenderTime { get; init; }
+
+    // A single path can exceed the entire frame budget.
+    internal bool NeedsViewportCache => FallbackRenderTime.TotalMilliseconds >= 16
+        && RasterizedFallback is not null && !HasAnimations;
 
     /// <summary>
     /// Gets the intrinsic size of the SVG (from CullRect).
