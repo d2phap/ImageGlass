@@ -735,10 +735,9 @@ public partial class ViewerControl
 
 
     /// <summary>
-    /// Re-fits the viewport to an animation frame whose size differs from the
-    /// previous one. UI thread, outside <c>_lock</c> (same as <see cref="SetZoomMode"/>).
+    /// Refits a differently sized frame on the UI thread, outside <c>_lock</c>.
     /// </summary>
-    internal void RefitForFrameSize(Size newSize)
+    internal void RefitForFrameSize(Size newSize, ZoomChangeSource changeSource = ZoomChangeSource.FrameChanged)
     {
         if (newSize.IsEmpty || newSize == BitmapSize) return;
 
@@ -765,7 +764,7 @@ public partial class ViewerControl
             IsManualZoom = _zooming.IsManual,
             IsZoomModeChange = false,
             IsPreviewingImage = _isPreviewing,
-            ChangeSource = ZoomChangeSource.FrameChanged,
+            ChangeSource = changeSource,
         });
     }
 

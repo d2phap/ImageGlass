@@ -433,10 +433,14 @@ public partial class MainWindowView : PhControl
 
     private void PART_Viewer_ZoomChanged(ViewerControl sender, ViewerZoomEventArgs e)
     {
-        // update window fit
-        if (Core.Config.EnableWindowFit
-            && e.ChangeSource != ZoomChangeSource.SizeChanged
-            && e.ChangeSource != ZoomChangeSource.FrameChanged
+        if (!Core.Config.EnableWindowFit) return;
+
+        // A selected page fits the work area. Playback stays inside the current window.
+        if (e.ChangeSource == ZoomChangeSource.FrameNavigation)
+        {
+            AppAPIProvider.ApplyWindowFitMode(!e.IsManualZoom);
+        }
+        else if (e.ChangeSource is not (ZoomChangeSource.SizeChanged or ZoomChangeSource.FrameChanged)
             && (e.IsManualZoom || e.IsZoomModeChange))
         {
             AppAPIProvider.ApplyWindowFitMode(e.ChangeSource == ZoomChangeSource.ZoomMode);

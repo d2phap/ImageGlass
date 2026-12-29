@@ -21,6 +21,8 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using ImageGlass.Common.Photoing;
 using ImageGlass.Lib.Tests.Common.Extensions;
+using ImageGlass.Lib.Tests.Common.Photoing;
+using ImageGlass.Lib.Tests.Common.Photoing.Codecs.Registry;
 using ImageGlass.UI.Viewer;
 using ImageGlass.UI.Viewer.ZoomAndPan;
 using System;
@@ -110,6 +112,62 @@ public sealed class ViewerPreviewTests(DrawingSession session) : IClassFixture<D
             Assert.Equal(0.75, viewer.ZoomFactor);
             viewer.UnloadPhoto();
         });
+
+
+    /// <summary>
+    /// Selecting a page requests a window refit while animation playback only refits the viewport.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PageNavigationDistinguishesPlaybackAndPreservesManualZoom(bool manual)
+    {
+        var navigation = await session.RunAsync(async () =>
+        {
+            using var registry = new CodecRegistry();
+            registry.Register(new TestCodec("pages")
+            {
+                ReadMetadata = (path, _, _) => new PhotoMetadata(path) { FrameCount = 2 },
+                Decode = (_, options, _, _) =>
+                {
+                    var size = options.FrameIndex == 0 ? new Size(71, 135) : new Size(134, 71);
+                    return new CodecDecodeResult
+                    {
+                        Size = size,
+                        SingleFrame = PhotoTestFiles.Image((int)size.Width, (int)size.Height),
+                    };
+                },
+            });
+            using var photo = new PagePhoto(registry);
+            await photo.LoadAsync(false);
+            var viewer = new ViewerControl { IsWindowFitMode = true };
+            await viewer.SetPhotoAsync(photo);
+            Assert.Equal(new Size(71, 135), viewer.BitmapSize);
+            if (manual) viewer.SetZoomFactor(0.75, true);
+
+            ViewerZoomEventArgs? change = null;
+            viewer.ZoomChanged += (_, e) => change = e;
+            await viewer.ViewFrameAsync(1);
+            Assert.Equal(new Size(134, 71), viewer.BitmapSize);
+            var selected = change;
+            viewer.RefitForFrameSize(new Size(71, 135));
+            Assert.Equal(ZoomChangeSource.FrameChanged, change?.ChangeSource);
+            viewer.UnloadPhoto();
+            return selected;
+        });
+
+        Assert.NotNull(navigation);
+        Assert.Equal(ZoomChangeSource.FrameNavigation, navigation.ChangeSource);
+        Assert.Equal(manual, navigation.IsManualZoom);
+        if (manual) Assert.Equal(0.75, navigation.ZoomFactor);
+    }
+
+
+    private sealed class PagePhoto(CodecRegistry registry) : Photo("pages.raw")
+    {
+        internal override CodecRegistry Codecs => registry;
+        internal override (bool EnableVectorRenderer, bool IsDestColorProfileSupported) DecodeSettings => (false, false);
+    }
 
 
     private sealed class PreviewPhoto : Photo

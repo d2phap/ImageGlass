@@ -1474,7 +1474,7 @@ public partial class ViewerControl : PhControl
 
         if (frameSize != BitmapSize)
         {
-            RefitForFrameSize(frameSize);
+            RefitForFrameSize(frameSize, ZoomChangeSource.FrameNavigation);
             InvalidateVisual();
         }
         else

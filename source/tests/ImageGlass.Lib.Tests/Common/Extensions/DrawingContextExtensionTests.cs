@@ -54,6 +54,12 @@ public sealed class DrawingSession : IAsyncDisposable
 
 
     /// <summary>
+    /// Keep asynchronous viewer operations on the headless dispatcher.
+    /// </summary>
+    public Task<T> RunAsync<T>(Func<Task<T>> test) => _session.Dispatch<T>(test, TestContext.Current.CancellationToken);
+
+
+    /// <summary>
     /// Release the drawing dispatcher when the test class finishes.
     /// </summary>
     public ValueTask DisposeAsync() => _session.DisposeAsync();

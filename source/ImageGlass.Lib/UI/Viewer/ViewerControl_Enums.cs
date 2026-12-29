@@ -94,6 +94,11 @@ public enum ZoomChangeSource
     /// Re-fitted for an animation frame of a different size.
     /// </summary>
     FrameChanged,
+
+    /// <summary>
+    /// The user selected a frame with different dimensions.
+    /// </summary>
+    FrameNavigation,
 }
 
 
