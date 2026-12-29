@@ -499,9 +499,8 @@ public static class PrintPageRange
         if (string.IsNullOrWhiteSpace(text) || count <= 0) return null;
 
         var result = new SortedSet<int>();
-        var parts = text.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-        foreach (var part in parts)
+        foreach (var part in SplitRanges(text))
         {
             var dash = part.IndexOf('-');
 
@@ -516,6 +515,8 @@ public static class PrintPageRange
             // "a-b", "a-" to the end, "-b" from the start
             var fromText = part[..dash].Trim();
             var toText = part[(dash + 1)..].Trim();
+            if (fromText.Length == 0 && toText.Length == 0) return null;
+
             var from = fromText.Length == 0 ? 1 : int.TryParse(fromText, out var f) ? f : -1;
             var to = toText.Length == 0 ? count : int.TryParse(toText, out var t) ? t : -1;
             if (from < 1 || to < 1 || from > to) return null;
@@ -524,5 +525,44 @@ public static class PrintPageRange
         }
 
         return result.Count == 0 ? null : result.ToList();
+    }
+
+
+    /// <summary>
+    /// Keeps spaces between pages, but joins a range split by spaces around its hyphen.
+    /// </summary>
+    private static IEnumerable<string> SplitRanges(string text)
+    {
+        const StringSplitOptions options = StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries;
+
+        foreach (var group in text.Split([',', ';'], options))
+        {
+            var parts = group.Split(' ', options);
+            for (var i = 0; i < parts.Length; i++)
+            {
+                var part = parts[i];
+
+                // Keep both sides of a standalone hyphen together, even if the range is invalid.
+                if (i + 2 < parts.Length && parts[i + 1] == "-")
+                {
+                    yield return part + "-" + parts[i + 2];
+                    i += 2;
+                    continue;
+                }
+
+                // Join "2 -3" or "2- 3", but keep adjacent ranges such as "4- -1" separate.
+                if (i + 1 < parts.Length && (part != "-" || i == 0))
+                {
+                    var next = parts[i + 1];
+                    if ((!part.Contains('-') && next.StartsWith('-')) || (part.EndsWith('-') && !next.Contains('-')))
+                    {
+                        part += next;
+                        i++;
+                    }
+                }
+
+                yield return part;
+            }
+        }
     }
 }
