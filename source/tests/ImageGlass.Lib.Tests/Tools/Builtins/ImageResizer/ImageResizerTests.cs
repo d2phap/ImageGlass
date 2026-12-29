@@ -90,6 +90,22 @@ public class ImageResizerTests
 
 
     /// <summary>
+    /// A zero dimension would tell the codec to keep the original axis.
+    /// </summary>
+    [Theory]
+    [InlineData(32, 128, 1, 1)]
+    [InlineData(144, 24, 1, 1)]
+    [InlineData(32, 32, 1, 1)]
+    [InlineData(32, 250, 1, 2)]
+    [InlineData(319, 24, 3, 1)]
+    public void GetOutputSize_SmallPercentagesKeepAtLeastOnePixel(int w, int h, int expectedWidth, int expectedHeight)
+    {
+        var result = ImageResizerWindow.GetOutputSize(new Size(w, h), new Size(1, 1), false);
+        Assert.Equal(new Size(expectedWidth, expectedHeight), result);
+    }
+
+
+    /// <summary>
     /// The upper bound is inclusive and applies to each output dimension.
     /// </summary>
     [Theory]
