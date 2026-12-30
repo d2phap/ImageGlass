@@ -24,6 +24,7 @@ using SkiaSharp;
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -280,6 +281,97 @@ public class PhotoMetadataTests
     public void FormatColorProfileName_IncludesModel(string? description, string expected)
     {
         Assert.Equal(expected, PhotoMetadata.FormatColorProfileName(description, ColorSpace.CMYK));
+    }
+
+
+    /// <summary>
+    /// Removing one photo must leave the next photo's shared sRGB profile usable during decode.
+    /// </summary>
+    [Fact]
+    public void Dispose_KeepsSharedSrgbProfileAlive()
+    {
+        var icc = ColorProfiles.SRGB.ToReadOnlySpan();
+        using var removed = new PhotoMetadata { SkiaColorSpace = SkiaCodec.CreateIccColorSpace(icc) };
+        using var next = new PhotoMetadata { SkiaColorSpace = SkiaCodec.CreateIccColorSpace(icc) };
+        var profile = Assert.IsType<SKColorSpace>(next.SkiaColorSpace);
+        Assert.Same(removed.SkiaColorSpace, profile);
+
+        removed.Dispose();
+
+        Assert.Null(removed.SkiaColorSpace);
+        Assert.False(profile.IsDisposed());
+        Assert.True(profile.IsSrgb);
+        Assert.False(HdrToneMapper.IsHdrColorSpace(profile));
+    }
+
+
+    /// <summary>
+    /// Reusing an input buffer for another profile must invalidate the sRGB match.
+    /// </summary>
+    [Fact]
+    public void CreateIccColorSpace_RequiresIdenticalSrgbBytes()
+    {
+        var bytes = ColorProfiles.SRGB.ToByteArray();
+        using var original = SkiaCodec.CreateIccColorSpace(bytes);
+        Assert.NotNull(original);
+        Assert.True(original.IsSrgb);
+
+        Array.Clear(bytes);
+
+        Assert.Null(SkiaCodec.CreateIccColorSpace(bytes));
+    }
+
+
+    /// <summary>
+    /// An Adobe RGB ICC profile remains independently owned by each photo.
+    /// </summary>
+    [Fact]
+    public void Dispose_ReleasesOnlyTheOwnedAdobeRgbProfile()
+    {
+        var icc = ColorProfiles.AdobeRGB1998.ToReadOnlySpan();
+        using var removed = new PhotoMetadata { SkiaColorSpace = SkiaCodec.CreateIccColorSpace(icc) };
+        using var next = new PhotoMetadata { SkiaColorSpace = SkiaCodec.CreateIccColorSpace(icc) };
+        var first = Assert.IsType<SKColorSpace>(removed.SkiaColorSpace);
+        var second = Assert.IsType<SKColorSpace>(next.SkiaColorSpace);
+        Assert.False(first.IsSrgb);
+        Assert.True(SKColorSpace.Equal(first, second));
+
+        removed.Dispose();
+
+        Assert.True(first.IsDisposed());
+        Assert.False(second.IsDisposed());
+        Assert.False(second.IsSrgb);
+    }
+
+
+    /// <summary>
+    /// The process-wide sRGB wrapper must not retain each photo's ICC buffer.
+    /// </summary>
+    [Fact]
+    public void Dispose_ReleasesSharedSrgbProfileData()
+    {
+        var srgb = SKColorSpace.CreateSrgb();
+        var buffer = LoadSrgbProfile(srgb);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.False(buffer.IsAlive);
+        Assert.False(srgb.IsDisposed());
+    }
+
+
+    /// <summary>
+    /// Keeps the ICC buffer out of the calling test's stack during collection.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference LoadSrgbProfile(SKColorSpace srgb)
+    {
+        using var data = SKData.CreateCopy(ColorProfiles.SRGB.ToReadOnlySpan());
+        using var meta = new PhotoMetadata { SkiaColorSpace = SkiaCodec.CreateIccColorSpace(data) };
+        Assert.Same(srgb, meta.SkiaColorSpace);
+        return new WeakReference(data);
     }
 
 

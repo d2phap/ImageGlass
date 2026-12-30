@@ -59,6 +59,9 @@ public static partial class SkiaCodec
     /// </summary>
     private const long MIN_DRAW_BAND_PIXELS = 1 << 18;
 
+    // Avoid attaching another disposed profile wrapper for every photo with the same sRGB ICC (#2620).
+    private static byte[]? _lastSrgbIcc;
+
 
     /// <summary>
     /// Loads photo metadata from file path.
@@ -1282,13 +1285,12 @@ public static partial class SkiaCodec
 
         try
         {
-            var profile = SKColorSpaceIccProfile.Create(iccData);
-            if (profile is null) return null;
+            // Protect both shared wrappers before CreateIcc can return either one (#2620).
+            _ = SKColorSpace.CreateSrgb();
+            _ = SKColorSpace.CreateSrgbLinear();
 
-            var colorSpace = SKColorSpace.CreateIcc(profile);
-            if (colorSpace is null) profile.Dispose();
-
-            return colorSpace;
+            using var profile = SKColorSpaceIccProfile.Create(iccData);
+            return profile is null ? null : SKColorSpace.CreateIcc(profile);
         }
         catch { return null; }
     }
@@ -1300,10 +1302,12 @@ public static partial class SkiaCodec
     public static SKColorSpace? CreateIccColorSpace(ReadOnlySpan<byte> iccData)
     {
         if (iccData.IsEmpty) return null;
+        if (iccData.SequenceEqual(Volatile.Read(ref _lastSrgbIcc))) return SKColorSpace.CreateSrgb();
 
-        var data = SKData.CreateCopy(iccData);
+        using var data = SKData.CreateCopy(iccData);
         var colorSpace = CreateIccColorSpace(data);
-        if (colorSpace is null) data.Dispose();
+        if (iccData.Length <= 64 * 1024 && colorSpace?.IsSrgb == true)
+            Volatile.Write(ref _lastSrgbIcc, data.ToArray());
 
         return colorSpace;
     }
@@ -1324,11 +1328,6 @@ public static partial class SkiaCodec
             {
                 cs?.Dispose();
                 cs = null;
-            }
-            else if (cs?.IsSrgb == true)
-            {
-                // every sRGB profile is one shared wrapper, so any holder's Dispose would kill it; this one ignores Dispose
-                cs = SKColorSpace.CreateSrgb();
             }
 
             return (cs, cs is not null); // Skia does not support all profiles
