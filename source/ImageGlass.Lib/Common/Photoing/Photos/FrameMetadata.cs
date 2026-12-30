@@ -30,6 +30,10 @@ public class FrameMetadata
     public int X { get; internal set; } = 0;
     public int Y { get; internal set; } = 0;
 
+    // Multi-page images can have a different density (in pixels per inch) and orientation on each page.
+    public Density? Density { get; internal set; }
+    public SKEncodedOrigin? Orientation { get; internal set; }
+
 
     /// <summary>
     /// Gets the animation frames info.

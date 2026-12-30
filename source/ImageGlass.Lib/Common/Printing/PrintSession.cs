@@ -49,6 +49,11 @@ public interface IPrintImageSource
     PrintCaption GetCaption(int index);
 
     /// <summary>
+    /// Gets the resolution of this print after orientation, or null to use the render options.
+    /// </summary>
+    (float X, float Y)? GetImageDpi(int index) => null;
+
+    /// <summary>
     /// Gets the picture of a vector print, drawn as vectors; <c>null</c> for a raster print.
     /// </summary>
     SKPicture? GetPicture(int index);
@@ -192,8 +197,61 @@ public sealed class PrintSession : PhDisposable, IPrintImageSource
     }
 
 
+    /// <summary>
+    /// Gets the aspect on paper, even when the first page of a range has not been decoded yet.
+    /// </summary>
+    internal float GetAspect(int index, PrintRenderOptions options)
+    {
+        if (index < 0 || index >= _items.Count) return 1;
+        if (_state.IsVector || options.Fit != PrintFitMode.ActualSize) return GetAspect(index);
+
+        var item = _items[index];
+        var render = options.ForItem(this, index);
+
+        // A range can start on a different page, and a thumbnail can have a rounded aspect.
+        var meta = _state.Photo.Metadata;
+        if (item.Region == PrintRegion.WholeImage && !_state.IsAnimated && !CanUseShownImage(item)
+            && meta.Frames.ElementAtOrDefault(item.FrameIndex) is { Width: > 0, Height: > 0 } frame)
+        {
+            var swap = SwapsAxes(frame.Orientation ?? meta.Orientation) != _state.Orientation.SwapsAxes;
+            var aspect = swap ? frame.Height / (float)frame.Width : frame.Width / (float)frame.Height;
+            return render.GetRasterAspect(aspect);
+        }
+
+        return render.GetRasterAspect(GetAspect(index));
+    }
+
+
     /// <inheritdoc/>
     public PrintCaption GetCaption(int index) => index >= 0 && index < _items.Count ? _items[index].Caption : PrintCaption.Empty;
+
+
+    /// <inheritdoc/>
+    public (float X, float Y)? GetImageDpi(int index)
+    {
+        var items = _items;
+        if (index < 0 || index >= items.Count) return null;
+
+        return GetImageDpi(_state.Photo.Metadata, _state.Orientation.SwapsAxes, items[index].FrameIndex);
+    }
+
+
+    internal static (float X, float Y) GetImageDpi(PhotoMetadata? metadata, bool swapsAxes, int frameIndex = 0)
+    {
+        var frame = metadata?.Frames.ElementAtOrDefault(frameIndex);
+        var x = frame?.Density?.X ?? metadata?.DpiX ?? 0;
+        var y = frame?.Density?.Y ?? metadata?.DpiY ?? 0;
+        if (x is not (>= 30 and <= 4800)) x = 96;
+        if (y is not (>= 30 and <= 4800)) y = x;
+
+        // The bitmap has already been oriented by the decoder and the viewer.
+        var rotated = SwapsAxes(frame?.Orientation ?? metadata?.Orientation);
+        return rotated != swapsAxes ? ((float)y, (float)x) : ((float)x, (float)y);
+    }
+
+
+    private static bool SwapsAxes(SKEncodedOrigin? origin) => origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop
+        or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
 
 
     /// <inheritdoc/>
@@ -235,6 +293,9 @@ public sealed class PrintSession : PhDisposable, IPrintImageSource
             if (exact is not null) return exact;
 
             RequestLoad(item, bucket);
+
+            // Actual size maps original pixels to inches. A smaller stand-in would print at the wrong size.
+            if (longSide == FULL_SIZE) return null;
 
             foreach (var b in _buckets.Where(b => b > bucket).Append(FULL_SIZE).Concat(_buckets.Where(b => b < bucket).Reverse()))
             {

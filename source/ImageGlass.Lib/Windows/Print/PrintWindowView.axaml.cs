@@ -807,7 +807,7 @@ public partial class PrintWindowView : PhControl
             Layout = _layout,
             Paper = paper,
             ItemCount = _session.Count,
-            FirstItemAspect = _session.GetAspect(0),
+            FirstItemAspect = _session.GetAspect(0, BuildRenderOptions()),
             Orientation = GetTag(PART_Orientation, PrintOrientation.Auto),
             Margins = GetTag(PART_Margins, PrintMarginPreset.Normal),
             PrintsPerItem = (int)(PART_PrintsEach.Value ?? 1),
@@ -1133,15 +1133,11 @@ public partial class PrintWindowView : PhControl
 
     private PrintRenderOptions BuildRenderOptions()
     {
-        // the resolution the file declares, for actual size; a missing or odd value reads as the screen's 96
-        var dpi = _session.State.Photo.Metadata?.DpiX ?? 0;
-
         return new PrintRenderOptions
         {
             Fit = GetTag(PART_Fit, PrintFitMode.Fit),
             AutoRotate = PART_AutoRotate.IsChecked == true,
             ColorMode = PART_ColorRow.IsVisible ? GetTag(PART_Color, PrintColorMode.Color) : PrintColorMode.Color,
-            ImageDpi = dpi is >= 30 and <= 4800 ? (float)dpi : 96,
         };
     }
 

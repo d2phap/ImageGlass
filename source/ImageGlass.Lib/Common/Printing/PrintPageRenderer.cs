@@ -44,14 +44,59 @@ public sealed record PrintRenderOptions
     public float TargetDpi { get; init; } = 300;
 
     /// <summary>
-    /// Gets the resolution of the image itself, which <see cref="PrintFitMode.ActualSize"/> prints at.
+    /// Gets the horizontal resolution in pixels per inch when the source supplies none.
     /// </summary>
     public float ImageDpi { get; init; } = 96;
+
+    /// <summary>
+    /// Gets the vertical resolution. When unspecified, use the horizontal resolution for both axes.
+    /// </summary>
+    public float? ImageDpiY { get; init; }
 
     /// <summary>
     /// Gets whether this draws the on-screen preview: cached images and placeholders, never a wait, plus the printable band.
     /// </summary>
     public bool IsPreview { get; init; }
+
+
+    internal PrintRenderOptions ForItem(IPrintImageSource images, int index)
+    {
+        if (Fit != PrintFitMode.ActualSize || images.GetImageDpi(index) is not { } dpi) return this;
+        return this with { ImageDpi = dpi.X, ImageDpiY = dpi.Y };
+    }
+
+
+    // Express both axes at the horizontal DPI for page orientation and placement.
+    private double RasterHeightScale => Fit == PrintFitMode.ActualSize && ImageDpiY is > 0
+        ? (double)ImageDpi / ImageDpiY.Value
+        : 1;
+
+
+    // Ignore relative rounding error when converting a physically square image between axes.
+    private static bool IsSquare(double width, double height) => Math.Abs(width - height) <= 1e-6 * Math.Max(width, height);
+
+
+    internal float GetRasterAspect(float pixelAspect)
+    {
+        var scale = RasterHeightScale;
+        if (scale == 1) return pixelAspect;
+
+        var aspect = pixelAspect / scale;
+        return IsSquare(aspect, 1) ? 1 : (float)aspect;
+    }
+
+
+    internal (SKRect Dest, bool Rotate90) PlaceRaster(SKRect cell, SKSize size)
+    {
+        var scale = RasterHeightScale;
+        if (scale != 1)
+        {
+            var height = size.Height * scale;
+            size.Height = IsSquare(size.Width, height) ? size.Width : (float)height;
+        }
+
+        return PrintLayoutEngine.PlaceImage(cell, size, Fit, AutoRotate, ImageDpi);
+    }
 }
 
 
@@ -132,7 +177,14 @@ public static class PrintPageRenderer
         var ceiling = Math.Min(maxDpi, MAX_PHOTO_RASTER_DPI);
         if (img.IsDisposed()) return ceiling;
 
-        var (dest, _) = PrintLayoutEngine.PlaceImage(cell.ImageRectPt, new SKSize(img.Width, img.Height), options.Fit, options.AutoRotate, options.ImageDpi);
+        if (options.Fit == PrintFitMode.ActualSize)
+        {
+            options = options.ForItem(images, cell.ItemIndex);
+            var density = Math.Max(options.ImageDpi, options.ImageDpiY ?? options.ImageDpi);
+            return Math.Clamp(density, Math.Min(MIN_RASTER_DPI, ceiling), ceiling);
+        }
+
+        var (dest, _) = options.PlaceRaster(cell.ImageRectPt, new SKSize(img.Width, img.Height));
         var destLongSidePt = Math.Max(dest.Width, dest.Height);
         if (destLongSidePt <= 0) return ceiling;
 
@@ -190,7 +242,7 @@ public static class PrintPageRenderer
         }
 
         var imageSize = new SKSize(img.Width, img.Height);
-        var (imageDest, turn) = PrintLayoutEngine.PlaceImage(cell.ImageRectPt, imageSize, options.Fit, options.AutoRotate, options.ImageDpi);
+        var (imageDest, turn) = options.ForItem(images, cell.ItemIndex).PlaceRaster(cell.ImageRectPt, imageSize);
 
         canvas.Save();
         canvas.ClipRect(cell.ImageRectPt);

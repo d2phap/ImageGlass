@@ -343,11 +343,14 @@ public static partial class MagickCodec
                 meta.AnimationLoop = imgC[0].AnimationIterations;
 
                 // get frame metadata
+                var multiple = imgC.Count > 1;
                 meta.Frames = imgC.Select((frame, frameIndex) => new FrameMetadata()
                 {
                     BackgroundColor = (MagickColor?)frame.BackgroundColor ?? MagickColors.Transparent,
                     Width = frame.Width,
                     Height = frame.Height,
+                    Density = multiple ? frame.Density.ChangeUnits(DensityUnit.PixelsPerInch) : null,
+                    Orientation = multiple ? ToSkiaOrientation(frame.Orientation) : null,
                     X = frame.Page.X,
                     Y = frame.Page.Y,
 
