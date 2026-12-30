@@ -18,7 +18,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using ImageGlass.Common.Photoing;
 using ImageGlass.Common.Printing;
+using ImageGlass.Lib.Tests.Common.Photoing;
+using ImageGlass.UI.Viewer;
+using ImageMagick;
 using SkiaSharp;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace ImageGlass.Lib.Tests.Common.Printing;
@@ -86,6 +90,97 @@ public class PrintResolutionTests
     }
 
 
+    [Fact]
+    public void ActualSize_PhysicallySquareImageStaysUpright()
+    {
+        var options = new PrintRenderOptions
+        {
+            Fit = PrintFitMode.ActualSize,
+            AutoRotate = true,
+            ImageDpi = 300,
+            ImageDpiY = 144,
+        };
+
+        // 432 * (300f / 144) rounds to 899.99994, although both sides are three inches.
+        var (dest, rotate) = options.PlaceRaster(Cell, new SKSize(900, 432));
+
+        Assert.False(rotate);
+        Assert.Equal(216, dest.Width, 3);
+        Assert.Equal(216, dest.Height, 3);
+        Assert.Equal(1, options.GetRasterAspect(900f / 432));
+        Assert.True(options.PlaceRaster(Cell, new SKSize(901, 432)).Rotate90);
+    }
+
+
+    [Fact]
+    public async Task ActualSize_UsesTheResolutionOfEachTiffPage()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var files = new PhotoTestFiles();
+        var path = files.FileName("pages.tiff");
+        using var frames = new MagickImageCollection();
+        frames.Add(new MagickImage(MagickColors.Red, 300, 150) { Density = new Density(150, 75, DensityUnit.PixelsPerInch) });
+        frames.Add(new MagickImage(MagickColors.Blue, 300, 150) { Density = new Density(150, 150, DensityUnit.PixelsPerInch) });
+        frames.Write(path);
+
+        using var photo = new Photo(path);
+        await photo.LoadMetadataAsync(false, token: token);
+        using var session = new PrintSession(new ViewerImageState(null, PhotoTestFiles.Image(255, 127))
+        {
+            Photo = photo,
+            IsPreview = true,
+        });
+        session.SetItems([0, 1], PrintRegion.WholeImage);
+
+        var layout = PrintLayoutEngine.Paginate(new PrintLayoutInput
+        {
+            Layout = PrintLayouts.FullPage,
+            Paper = new PaperInfo("Test", "Test", new SKSize(400, 600)),
+            ItemCount = session.Count,
+            Orientation = PrintOrientation.Portrait,
+        });
+        var options = new PrintRenderOptions { Fit = PrintFitMode.ActualSize, AutoRotate = false };
+
+        // Use the full page's aspect, not the slightly wider thumbnail.
+        Assert.Equal(1, session.GetAspect(0, options));
+
+        // Only the two-inch-tall print reaches 50 points above the center.
+        using var bitmap = new SKBitmap(400, 600);
+        using var canvas = new SKCanvas(bitmap);
+        await PrintPageRenderer.DrawPageAsync(canvas, layout, 0, session, options, token);
+        Assert.Equal(SKColors.Red, bitmap.GetPixel(200, 250));
+        await PrintPageRenderer.DrawPageAsync(canvas, layout, 1, session, options, token);
+        Assert.Equal(SKColors.Blue, bitmap.GetPixel(200, 300));
+        Assert.Equal(SKColors.White, bitmap.GetPixel(200, 250));
+    }
+
+
+    [Fact]
+    public void ActualSize_PageRangeUsesTheSelectedFrameForOrientation()
+    {
+        using var photo = new Photo("pages.tiff");
+        photo.Metadata.FrameCount = 2;
+        photo.Metadata.Width = 300;
+        photo.Metadata.Height = 150;
+        photo.Metadata.Frames =
+        [
+            new FrameMetadata { Width = 300, Height = 150 },
+            new FrameMetadata
+            {
+                Width = 600, Height = 180,
+                Density = new Density(300, 120, DensityUnit.PixelsPerInch),
+                Orientation = SKEncodedOrigin.RightTop,
+            },
+        ];
+        using var session = new PrintSession(new ViewerImageState(null, null) { Photo = photo });
+        session.SetItems([1], PrintRegion.WholeImage);
+
+        // Page two is 2 by 1.5 inches before the decoder turns it by 90 degrees.
+        Assert.Equal((120f, 300f), session.GetImageDpi(0));
+        Assert.Equal(0.75f, session.GetAspect(0, new PrintRenderOptions { Fit = PrintFitMode.ActualSize }));
+    }
+
+
     [Theory]
     [InlineData(PrintFitMode.Fill)]
     [InlineData(PrintFitMode.Fit)]
@@ -101,14 +196,14 @@ public class PrintResolutionTests
     [Fact]
     public void ImageDpi_FollowsOrientationAndFallsBackForMissingValues()
     {
-        Assert.Equal((96f, 96f), PrintRenderOptions.GetImageDpi(null, false));
+        Assert.Equal((96f, 96f), PrintSession.GetImageDpi(null, false));
         using var meta = new PhotoMetadata { DpiX = 150, DpiY = 0 };
-        Assert.Equal((150f, 150f), PrintRenderOptions.GetImageDpi(meta, false));
+        Assert.Equal((150f, 150f), PrintSession.GetImageDpi(meta, false));
 
         meta.DpiY = 75;
-        Assert.Equal((75f, 150f), PrintRenderOptions.GetImageDpi(meta, true));
+        Assert.Equal((75f, 150f), PrintSession.GetImageDpi(meta, true));
         meta.Orientation = SKEncodedOrigin.RightTop;
-        Assert.Equal((75f, 150f), PrintRenderOptions.GetImageDpi(meta, false));
-        Assert.Equal((150f, 75f), PrintRenderOptions.GetImageDpi(meta, true));
+        Assert.Equal((75f, 150f), PrintSession.GetImageDpi(meta, false));
+        Assert.Equal((150f, 75f), PrintSession.GetImageDpi(meta, true));
     }
 }

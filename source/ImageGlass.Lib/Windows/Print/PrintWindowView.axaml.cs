@@ -802,15 +802,12 @@ public partial class PrintWindowView : PhControl
         if (_isUpdatingControls) return;
         if (GetTag<PaperInfo?>(PART_Paper, null) is not { } paper) return;
 
-        var aspect = _session.GetAspect(0);
-        if (!_session.State.IsVector) aspect = BuildRenderOptions().GetRasterAspect(aspect);
-
         var input = new PrintLayoutInput
         {
             Layout = _layout,
             Paper = paper,
             ItemCount = _session.Count,
-            FirstItemAspect = aspect,
+            FirstItemAspect = _session.GetAspect(0, BuildRenderOptions()),
             Orientation = GetTag(PART_Orientation, PrintOrientation.Auto),
             Margins = GetTag(PART_Margins, PrintMarginPreset.Normal),
             PrintsPerItem = (int)(PART_PrintsEach.Value ?? 1),
@@ -1136,15 +1133,11 @@ public partial class PrintWindowView : PhControl
 
     private PrintRenderOptions BuildRenderOptions()
     {
-        var dpi = PrintRenderOptions.GetImageDpi(_session.State.Photo.Metadata, _session.State.Orientation.SwapsAxes);
-
         return new PrintRenderOptions
         {
             Fit = GetTag(PART_Fit, PrintFitMode.Fit),
             AutoRotate = PART_AutoRotate.IsChecked == true,
             ColorMode = PART_ColorRow.IsVisible ? GetTag(PART_Color, PrintColorMode.Color) : PrintColorMode.Color,
-            ImageDpi = dpi.X,
-            ImageDpiY = dpi.Y,
         };
     }
 

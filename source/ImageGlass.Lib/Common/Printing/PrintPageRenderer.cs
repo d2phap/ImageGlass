@@ -17,7 +17,6 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using ImageGlass.Common.Extensions;
-using ImageGlass.Common.Photoing;
 using SkiaSharp;
 using System;
 using System.Collections.Generic;
@@ -45,7 +44,7 @@ public sealed record PrintRenderOptions
     public float TargetDpi { get; init; } = 300;
 
     /// <summary>
-    /// Gets the horizontal resolution of the image, in pixels per inch.
+    /// Gets the horizontal resolution in pixels per inch when the source supplies none.
     /// </summary>
     public float ImageDpi { get; init; } = 96;
 
@@ -60,33 +59,43 @@ public sealed record PrintRenderOptions
     public bool IsPreview { get; init; }
 
 
-    internal static (float X, float Y) GetImageDpi(PhotoMetadata? metadata, bool swapsAxes)
+    internal PrintRenderOptions ForItem(IPrintImageSource images, int index)
     {
-        var x = metadata?.DpiX ?? 0;
-        var y = metadata?.DpiY ?? 0;
-        if (x is not (>= 30 and <= 4800)) x = 96;
-        if (y is not (>= 30 and <= 4800)) y = x;
-
-        // The bitmap has already been oriented by the decoder and the viewer.
-        var rotated = metadata?.Orientation is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop
-            or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
-        return rotated != swapsAxes ? ((float)y, (float)x) : ((float)x, (float)y);
+        if (Fit != PrintFitMode.ActualSize || images.GetImageDpi(index) is not { } dpi) return this;
+        return this with { ImageDpi = dpi.X, ImageDpiY = dpi.Y };
     }
 
 
     // Express both axes at the horizontal DPI for page orientation and placement.
-    private float RasterHeightScale => Fit == PrintFitMode.ActualSize && ImageDpiY is > 0
-        ? ImageDpi / ImageDpiY.Value
+    private double RasterHeightScale => Fit == PrintFitMode.ActualSize && ImageDpiY is > 0
+        ? (double)ImageDpi / ImageDpiY.Value
         : 1;
 
 
-    internal float GetRasterAspect(float pixelAspect) => pixelAspect / RasterHeightScale;
+    // Ignore relative rounding error when converting a physically square image between axes.
+    private static bool IsSquare(double width, double height) => Math.Abs(width - height) <= 1e-6 * Math.Max(width, height);
+
+
+    internal float GetRasterAspect(float pixelAspect)
+    {
+        var scale = RasterHeightScale;
+        if (scale == 1) return pixelAspect;
+
+        var aspect = pixelAspect / scale;
+        return IsSquare(aspect, 1) ? 1 : (float)aspect;
+    }
 
 
     internal (SKRect Dest, bool Rotate90) PlaceRaster(SKRect cell, SKSize size)
     {
-        var physicalSize = new SKSize(size.Width, size.Height * RasterHeightScale);
-        return PrintLayoutEngine.PlaceImage(cell, physicalSize, Fit, AutoRotate, ImageDpi);
+        var scale = RasterHeightScale;
+        if (scale != 1)
+        {
+            var height = size.Height * scale;
+            size.Height = IsSquare(size.Width, height) ? size.Width : (float)height;
+        }
+
+        return PrintLayoutEngine.PlaceImage(cell, size, Fit, AutoRotate, ImageDpi);
     }
 }
 
@@ -170,6 +179,7 @@ public static class PrintPageRenderer
 
         if (options.Fit == PrintFitMode.ActualSize)
         {
+            options = options.ForItem(images, cell.ItemIndex);
             var density = Math.Max(options.ImageDpi, options.ImageDpiY ?? options.ImageDpi);
             return Math.Clamp(density, Math.Min(MIN_RASTER_DPI, ceiling), ceiling);
         }
@@ -232,7 +242,7 @@ public static class PrintPageRenderer
         }
 
         var imageSize = new SKSize(img.Width, img.Height);
-        var (imageDest, turn) = options.PlaceRaster(cell.ImageRectPt, imageSize);
+        var (imageDest, turn) = options.ForItem(images, cell.ItemIndex).PlaceRaster(cell.ImageRectPt, imageSize);
 
         canvas.Save();
         canvas.ClipRect(cell.ImageRectPt);
