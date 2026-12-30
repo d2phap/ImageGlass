@@ -282,6 +282,13 @@ public static class Core
 
 
     /// <summary>
+    /// Gets, sets the value indicates that <see cref="ClipboardImage"/> was pasted,
+    /// so it is not an edited version of the current file.
+    /// </summary>
+    public static bool IsPastedImage { get; set; }
+
+
+    /// <summary>
     /// Gets, sets the path of the temporary image (clipboard image, temp image for printing, background,...)
     /// </summary>
     public static string? TempImagePath { get; set; }
@@ -1044,6 +1051,7 @@ public static class Core
     {
         Core.ClipboardImage?.Dispose();
         Core.ClipboardImage = null;
+        Core.IsPastedImage = false;
         Core.TempImagePath = null;
     }
 
