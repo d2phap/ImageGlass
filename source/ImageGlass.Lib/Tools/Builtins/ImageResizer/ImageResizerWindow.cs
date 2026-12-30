@@ -480,8 +480,8 @@ public partial class ImageResizerWindow : ModalWindow
     {
         if (usePixels) return input;
 
-        return new Size((int)Math.Round(input.Width / 100 * source.Width),
-            (int)Math.Round(input.Height / 100 * source.Height));
+        return new Size(Math.Max(1, Math.Round(input.Width / 100 * source.Width)),
+            Math.Max(1, Math.Round(input.Height / 100 * source.Height)));
     }
 
 
