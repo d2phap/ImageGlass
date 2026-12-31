@@ -992,12 +992,17 @@ public partial class Config
     /// Writes configs to file. Never throws: a losing writer must not kill a closing window.
     /// </summary>
     /// <returns><c>false</c> if the file was not written; the reason is <see cref="SavingException"/>.</returns>
-    public async Task<bool> SaveAsync()
+    public Task<bool> SaveAsync()
     {
         // portable mode could not claim its folder; the app is quitting, never write anywhere else
-        if (ConfigMode.PortableError is not null) return false;
+        if (ConfigMode.PortableError is not null) return Task.FromResult(false);
 
-        var jsonFilePath = BHelper.ConfigDir(CONFIG_USER);
+        return SaveAsync(BHelper.ConfigDir(CONFIG_USER));
+    }
+
+
+    internal async Task<bool> SaveAsync(string jsonFilePath)
+    {
         var jsonOptions = BHelper.CreateJsonOptions();
         var jsonContext = new ConfigJsonContext(jsonOptions);
 
