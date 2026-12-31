@@ -1045,6 +1045,8 @@ public static partial class MagickCodec
     /// <param name="img">Optional Magick image for access to <c>Depth</c> and <c>ColorSpace</c>.</param>
     public static void DetectHdrInfo(PhotoMetadata meta, IMagickImage? img = null)
     {
+        var hasIsoGainMap = false;
+
         // 1. bit depth from Magick (most accurate source)
         if (img is not null)
         {
@@ -1084,7 +1086,7 @@ public static partial class MagickCodec
             // Fallback: scan raw file bytes when Magick image is not available
             if (!hasGainMap && !string.IsNullOrEmpty(meta.FilePath))
             {
-                (hasGainMap, isBaseHdr) = DetectGainMap(meta.FilePath);
+                (hasGainMap, isBaseHdr) = DetectGainMap(meta.FilePath, out hasIsoGainMap);
             }
 
             // an HDR base is classified by its own transfer function below; its gain map derives the SDR rendition
@@ -1289,6 +1291,8 @@ public static partial class MagickCodec
             meta.IsWideGamut = true;
         }
 
+        if (hasIsoGainMap && !meta.IsHdr) meta.HdrTransferFn = HdrTransferFunction.GainMap;
+
         // 10. HDR10 content peak, which the tone curve uses as its white level instead of guessing
         if (meta.IsHdr && meta.HdrTransferFn != HdrTransferFunction.GainMap)
         {
@@ -1418,7 +1422,7 @@ public static partial class MagickCodec
         return output.ColorConversion switch
         {
             MagickColorConversion.ToDisplayProfile => Core.IsDestColorProfileSupported ? Core.DestColorProfile : null,
-            MagickColorConversion.ToSrgb => null,
+            MagickColorConversion.ToSrgb or MagickColorConversion.ToDisplayLut => null,
             _ => meta.SkiaColorSpace,
         };
     }
@@ -1429,8 +1433,9 @@ public static partial class MagickCodec
     /// </summary>
     public static bool HasBakedDisplayProfile(MagickDecoderOutput output, PhotoMetadata meta)
     {
-        return output.ColorConversion == MagickColorConversion.ToDisplayProfile
-            && GetDecodedColorSpace(output, meta) is null;
+        return output.ColorConversion == MagickColorConversion.ToDisplayLut
+            || (output.ColorConversion == MagickColorConversion.ToDisplayProfile
+                && GetDecodedColorSpace(output, meta) is null);
     }
 
 

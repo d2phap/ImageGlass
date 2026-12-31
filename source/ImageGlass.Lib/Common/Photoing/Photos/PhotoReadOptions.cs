@@ -27,6 +27,11 @@ public record PhotoReadOptions
     internal SvgLoad? SvgLoad { get; init; }
 
     /// <summary>
+    /// Gets the full monitor profile for a viewer decode that needs its lookup tables.
+    /// </summary>
+    internal ImageMagick.ColorProfile? DisplayLut { get; init; }
+
+    /// <summary>
     /// Gets, sets the requested width of the image.
     /// </summary>
     public uint Width { get; set; } = 0;

@@ -1318,7 +1318,15 @@ public static partial class SkiaCodec
     /// </summary>
     /// <param name="name">Name or Full path of color profile</param>
     public static (SKColorSpace? ColorSpace, bool IsSupported) GetColorProfileByName(string name)
+        => GetColorProfileByName(name, out _);
+
+
+    /// <summary>
+    /// Keeps the full display LUT alongside Skia's matrix fallback for HDR and animation.
+    /// </summary>
+    internal static (SKColorSpace? ColorSpace, bool IsSupported) GetColorProfileByName(string name, out ColorProfile? displayLut)
     {
+        displayLut = null;
         (SKColorSpace? ColorSpace, bool IsSupported) results = new(null, true);
 
         // the app presents SDR, so an HDR display profile would convert every SDR image INTO PQ
@@ -1344,6 +1352,7 @@ public static partial class SkiaCodec
             if (Core.ColorProfileProvider?.ProfileData is not { } data)
                 return results;
 
+            if (PhotoColorProfile.HasDisplayLut(data)) displayLut = new ColorProfile(data);
             (results.ColorSpace, results.IsSupported) = AsSdrProfile(CreateIccColorSpace(data));
 
             return results;
@@ -1364,6 +1373,8 @@ public static partial class SkiaCodec
         if (Path.Exists(name))
         {
             using var data = SKData.Create(name);
+            if (data is not null && PhotoColorProfile.HasDisplayLut(data.AsSpan()))
+                displayLut = new ColorProfile(data.ToArray());
             (results.ColorSpace, results.IsSupported) = AsSdrProfile(CreateIccColorSpace(data));
 
             return results;

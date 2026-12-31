@@ -848,7 +848,8 @@ public partial class ViewerControl : PhControl
 
 
         // photo is loaded, render full resolution directly from cache
-        if (_loadingOptions.UseCache && inputPhoto.State == PhotoState.Loaded && ShouldLoadFullResolution)
+        if (_loadingOptions.UseCache && inputPhoto.State == PhotoState.Loaded && ShouldLoadFullResolution
+            && inputPhoto.MatchesDisplayLut)
         {
             var token = inputPhoto.CancelToken ?? default;
             await HandlePhotoLoadedAsync(new(PhotoState.Loaded, inputPhoto, token));

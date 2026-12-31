@@ -30,6 +30,7 @@ public enum MagickColorConversion
     None,
     ToDisplayProfile,
     ToSrgb,
+    ToDisplayLut,
 }
 
 

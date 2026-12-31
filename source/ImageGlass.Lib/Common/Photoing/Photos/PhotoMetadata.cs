@@ -127,6 +127,11 @@ public partial class PhotoMetadata : PhDisposable
     /// </summary>
     public bool IsHdr => HdrTransferFn != HdrTransferFunction.None;
 
+    /// <summary>
+    /// Checks whether this frame can use the single-image SDR display transform.
+    /// </summary>
+    internal bool CanUseDisplayLut => !IsHdr && !IsVector && !CanAnimate && FrameCount <= 1;
+
     /// <summary>Whether the image has a wider-than-sRGB color gamut.</summary>
     public bool IsWideGamut { get; set; } = false;
 

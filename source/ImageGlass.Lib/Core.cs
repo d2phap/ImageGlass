@@ -294,6 +294,12 @@ public static class Core
 
 
     /// <summary>
+    /// Gets the monitor profile with its PCS-to-device tables intact.
+    /// </summary>
+    internal static ImageMagick.ColorProfile? DestColorLut { get; private set; }
+
+
+    /// <summary>
     /// Checks if the current color profile is supported by Skia.
     /// </summary>
     public static bool IsDestColorProfileSupported { get; private set; } = true;
@@ -1051,7 +1057,8 @@ public static class Core
     /// </param>
     public static void UpdateDestColorProfile(bool requiresPhotoReload = true)
     {
-        var results = SkiaCodec.GetColorProfileByName(Core.Config.ColorProfile);
+        var results = SkiaCodec.GetColorProfileByName(Core.Config.ColorProfile, out var displayLut);
+        Core.DestColorLut = displayLut;
         Core.IsDestColorProfileSupported = results.IsSupported;
 
         // apply the new profile and notify; Skia can hand back the same object, which must stay alive

@@ -109,7 +109,7 @@ public partial class ViewerControl
         }
 
         // nothing to do: skip the thread hop entirely
-        if (pass.IsNoOp) return null;
+        if (pass.IsNoOp || photo.HasBakedDisplayProfile) return null;
 
         return await Task.Run(() => pass.Apply(srcImage));
     }

@@ -69,6 +69,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
     private SKImage? _displayFrame;
     private SKImage? _displayFrameSource;
     private DisplayColorPass? _displayFramePass;
+    private ColorProfile? _decodedLut;
     private SKImageRef? _fitMip;
     private SKImage? _fitMipSource;
 
@@ -151,6 +152,11 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
     /// Gets whether the decoded pixels carry a display profile their color tag cannot describe, as a CMYK soft-proof does.
     /// </summary>
     public bool HasBakedDisplayProfile { get; private set; }
+
+    /// <summary>
+    /// A baked conversion is valid only for the monitor profile used during decode.
+    /// </summary>
+    internal bool MatchesDisplayLut => ReferenceEquals(_decodedLut, GetDisplayLut());
 
     /// <summary>
     /// Whether a load will decode the embedded RAW preview instead of the full image.
@@ -423,22 +429,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
     {
         CancelLoading();
 
-        // let pinned background readers finish, else they read a freed bitmap
-        while (!_taskRefs.IsEmpty)
-        {
-            await Task.Delay(10).ConfigureAwait(false);
-        }
-
-        // a cache pass making the display frame reads the bitmap as well
-        await _displayFrameGate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            UnloadBitmap();
-        }
-        finally
-        {
-            _ = _displayFrameGate.Release();
-        }
+        await UnloadBitmapWhenIdleAsync().ConfigureAwait(false);
 
         // dispose everything
         if (disposeEverything)
@@ -512,13 +503,25 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
     }
 
 
-    private CodecSelectionContext CreateCodecSelectionContext(PhotoMetadata meta)
+    /// <summary>
+    /// Selects the monitor LUT only for color-managed stills displayed by the viewer.
+    /// </summary>
+    private ColorProfile? GetDisplayLut()
+    {
+        if (Core.DestColorLut is not { } lut || IsClipboard || !Metadata.CanUseDisplayLut || ReadOptions.SkipDisplayProfile)
+            return null;
+
+        return Metadata.MagickColorProfile is not null || Core.Config.EnableAlwaysApplyColorProfile ? lut : null;
+    }
+
+
+    private CodecSelectionContext CreateCodecSelectionContext(PhotoMetadata meta, bool useDisplayLut = false)
     {
         var settings = DecodeSettings;
         return new CodecSelectionContext
         {
             EnableVectorRenderer = settings.EnableVectorRenderer,
-            IsDestColorProfileSupported = settings.IsDestColorProfileSupported,
+            IsDestColorProfileSupported = settings.IsDestColorProfileSupported && !useDisplayLut,
             LoadRawThumbnailOnly = ReadOptions.OnlyLoadRawPreview && meta.RawThumbnail is not null,
             LoadOtherThumbnailOnly = ReadOptions.OnlyLoadNonRawPreview && (meta.ExifProfile?.ThumbnailLength ?? 0) > 0,
             PreviewMinWidth = ReadOptions.PreviewMinWidth,
@@ -581,7 +584,10 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
     {
         // one snapshot, so the frame recorded below is the frame decoded
         var options = svg is null ? ReadOptions : ReadOptions with { SvgLoad = svg };
-        var context = CreateCodecSelectionContext(meta);
+        var lut = GetDisplayLut();
+        if (lut is not null) options = options with { DisplayLut = lut };
+        var context = CreateCodecSelectionContext(meta, lut is not null);
+        _decodedLut = lut;
 
         using var result = await Codecs.DecodeAsync(meta, options, context, token).ConfigureAwait(false)
             ?? await DecodeWithFallbackCodecAsync(meta, options, context, token).ConfigureAwait(false);
@@ -725,6 +731,28 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
 
 
     /// <summary>
+    /// Waits for pinned readers and the cache's color pass before freeing the frame.
+    /// </summary>
+    private async Task UnloadBitmapWhenIdleAsync()
+    {
+        while (!_taskRefs.IsEmpty)
+        {
+            await Task.Delay(10).ConfigureAwait(false);
+        }
+
+        await _displayFrameGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            UnloadBitmap();
+        }
+        finally
+        {
+            _ = _displayFrameGate.Release();
+        }
+    }
+
+
+    /// <summary>
     /// Disposes the bitmap only and keeps other relevent data.
     /// </summary>
     public void UnloadBitmap()
@@ -736,6 +764,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
         {
             bitmap = Bitmap;
             Bitmap = null;
+            _decodedLut = null;
             _frameIndex = -1;
             _releasedBytesPerPixel = 0;
 
@@ -877,7 +906,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
                 if (_isDisplayClaimed) return;
                 if (State != PhotoState.Loaded) return;
                 if (Error is not null) return;
-                if (Metadata.FrameCount > 1) return;
+                if (Metadata.FrameCount > 1 || HasBakedDisplayProfile) return;
 
                 source = Bitmap as SKImage;
                 if (source.IsDisposed()) return;
@@ -994,7 +1023,7 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
         bool skipLoadingEvent = false)
     {
         // use cached data
-        if (useCache && State != PhotoState.None)
+        if (useCache && State != PhotoState.None && MatchesDisplayLut)
         {
             PhotoTrace.Mark("load:cache-hit", FilePath, $"state={State}");
             await DispatchLoadedAsync(handleProgressFn);
@@ -1014,11 +1043,17 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
             }
 
             // the load we queued behind may have decoded the photo already
-            if (useCache && State != PhotoState.None)
+            if (useCache && State != PhotoState.None && MatchesDisplayLut)
             {
                 PhotoTrace.Mark("load:cache-hit", FilePath, $"state={State}, afterGate=True");
                 await DispatchLoadedAsync(handleProgressFn);
                 return;
+            }
+
+            if (useCache && State == PhotoState.Loaded && Bitmap is SKImage)
+            {
+                await UnloadBitmapWhenIdleAsync();
+                if (Volatile.Read(ref _cancelEpoch) != epoch) return;
             }
 
             await LoadAsync__(useCache, handleProgressFn, skipLoadingEvent);

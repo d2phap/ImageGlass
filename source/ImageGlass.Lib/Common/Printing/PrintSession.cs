@@ -460,7 +460,9 @@ public sealed class PrintSession : PhDisposable, IPrintImageSource
         var reader = await GetReaderAsync(token).ConfigureAwait(false);
         if (reader is null) return null;
 
-        var box = bucket == FULL_SIZE ? 0u : (uint)bucket;
+        // A native JPEG scale can undershoot the bucket. Resample a baked frame like the shown original.
+        var restoreShownFrame = !_state.HasExactColorTag && !_state.IsPreview && item.FrameIndex == _state.FrameIndex;
+        var box = bucket == FULL_SIZE || restoreShownFrame ? 0u : (uint)bucket;
         using var frame = await reader.ReadFrameAsync(item.FrameIndex, box, token).ConfigureAwait(false);
         if (frame.IsDisposed()) return null;
 

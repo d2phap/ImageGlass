@@ -131,7 +131,17 @@ public static partial class MagickCodec
                     conversion = MagickColorConversion.ToSrgb;
                 }
             }
-            else if (!meta.IsHdr
+            else if (!meta.IsHdr && options.DisplayLut is { } lut)
+            {
+                var source = meta.MagickColorProfile ?? ColorProfiles.SRGB;
+                if (refImgM.ColorSpace == ColorSpace.Gray && source.ColorSpace == ColorSpace.sRGB)
+                    refImgM.ColorSpace = ColorSpace.sRGB;
+
+                refImgM.RenderingIntent = RenderingIntent.Relative;
+                if (refImgM.TransformColorSpace(source, lut))
+                    conversion = MagickColorConversion.ToDisplayLut;
+            }
+            else if (!meta.IsHdr && (Core.DestColorLut is null || !meta.CanUseDisplayLut)
                 && (Core.Config.EnableAlwaysApplyColorProfile || meta.MagickColorProfile is not null))
             {
                 // the display profile applies when always on, or when the file embeds a profile
@@ -554,8 +564,9 @@ public static partial class MagickCodec
     /// <summary>
     /// Scans the file's XMP for a gain map (Ultra HDR, ISO 21496-1, Apple) and whether its base image is the HDR rendition.
     /// </summary>
-    private static (bool HasGainMap, bool IsBaseHdr) DetectGainMap(string filePath)
+    private static (bool HasGainMap, bool IsBaseHdr) DetectGainMap(string filePath, out bool hasIsoGainMap)
     {
+        hasIsoGainMap = false;
         if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) return (false, false);
 
         // XMP metadata with gain map info is typically in the first 256 KB
@@ -572,6 +583,9 @@ public static partial class MagickCodec
 
             // Adobe/Google/ISO 21496-1 gain map namespace
             if (span.IndexOf("hdrgm:Version"u8) >= 0) return (true, IsGainMapBaseHdr(span));
+
+            // A JPEG's ISO APP2 marker alone does not say whether its base is HDR.
+            hasIsoGainMap = span is [0xff, 0xd8, ..] && span.IndexOf("urn:iso:std:iso:ts:21496:-1\0"u8) >= 0;
 
             // Apple HDR gain map
             if (span.IndexOf("HDRGainMap"u8) >= 0) return (true, false);
