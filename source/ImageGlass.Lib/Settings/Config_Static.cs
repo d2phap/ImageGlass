@@ -39,6 +39,14 @@ using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 namespace ImageGlass.Common;
 
+internal readonly record struct ConfigFolders(string App, string User)
+{
+    public static ConfigFolders Current => new(BHelper.BaseDir(), BHelper.ConfigDir());
+    public string BuiltInThemes => Path.Combine(App, Dir.Themes);
+    public string UserThemes => BHelper.GetConfigDir(User, Dir.Themes);
+}
+
+
 public partial class Config
 {
     #region Public static properties
@@ -562,13 +570,20 @@ public partial class Config
     /// The default and admin layers are included only when the Pro license is active.
     /// </summary>
     public static Config Load(string configFileName, string[]? cliArgs = null)
+        => Load(ConfigFolders.Current, configFileName, cliArgs);
+
+
+    /// <summary>
+    /// Resolve every configuration layer against the same installation and user folders.
+    /// </summary>
+    internal static Config Load(ConfigFolders folders, string configFileName, string[]? cliArgs = null)
     {
         Config? appConfig = null;
         LoadingException = null;
         IncompatibleUserConfigPath = null;
 
         // read before (and independently of) the main load: a corrupt igconfig.json aborts it into the catch
-        LoadAdminPolicies();
+        LoadAdminPolicies(folders);
 
         try
         {
@@ -576,17 +591,17 @@ public partial class Config
             var jsonContext = new ConfigJsonContext(jsonOptions);
 
             // 1. read igconfig.default.json (BaseDir, then ConfigDir). Pro only.
-            using var defaultDoc = ReadDefaultConfigDocument();
+            using var defaultDoc = ReadDefaultConfigDocument(folders);
 
             // 2. read igconfig.json (Config Dir only)
-            var userConfigPath = BHelper.ConfigDir(configFileName);
+            var userConfigPath = Path.Combine(folders.User, configFileName);
             using var userDoc = BHelper.ReadJsonDocFromFile(userConfigPath);
 
             // 3. parse CLI -p: args
             var cliOverrides = ParseCliConfigArgs(cliArgs);
 
             // 4. read igconfig.admin.json (BaseDir, then ConfigDir). Merge-only layer.
-            using var adminDoc = ReadAdminConfigDocument();
+            using var adminDoc = ReadAdminConfigDocument(folders);
 
             // 5. drop incompatible older layers; flag an incompatible user file so startup can warn
             var effectiveDefaultDoc = IsCompatibleConfigLayer(defaultDoc) ? defaultDoc : null;
@@ -906,12 +921,19 @@ public partial class Config
     /// the Config dir. Packs are de-duplicated by folder name (a user pack shadows a built-in one of
     /// the same name); invalid packs are skipped. The result is sorted by display name.
     /// </summary>
-    public static async Task<List<IgTheme>> LoadAllThemePacksAsync()
+    public static Task<List<IgTheme>> LoadAllThemePacksAsync()
+        => LoadAllThemePacksAsync(ConfigFolders.Current);
+
+
+    /// <summary>
+    /// User packs take precedence over built-in packs with the same folder name.
+    /// </summary>
+    internal static async Task<List<IgTheme>> LoadAllThemePacksAsync(ConfigFolders folders)
     {
         var found = new Dictionary<string, IgTheme>(StringComparer.OrdinalIgnoreCase);
 
         // base dir (built-in) first, then Config dir (user) so user packs win on a name clash
-        foreach (var rootDir in new[] { BHelper.BaseDir(Dir.Themes), BHelper.ConfigDir(Dir.Themes) })
+        foreach (var rootDir in new[] { folders.BuiltInThemes, folders.UserThemes })
         {
             if (!Directory.Exists(rootDir)) continue;
 
@@ -941,9 +963,15 @@ public partial class Config
     /// <summary>
     /// Installs <c>.igtheme.zip</c> packs into the user theme folder, skipping incompatible ones.
     /// </summary>
-    public static async Task<ThemePackInstallResult> InstallThemePacksAsync(IEnumerable<string> igThemeFilePaths)
+    public static Task<ThemePackInstallResult> InstallThemePacksAsync(IEnumerable<string> igThemeFilePaths)
+        => InstallThemePacksAsync(igThemeFilePaths, ThemePacksDir);
+
+
+    /// <summary>
+    /// Install each archive independently so one invalid pack cannot block the rest.
+    /// </summary>
+    internal static async Task<ThemePackInstallResult> InstallThemePacksAsync(IEnumerable<string> igThemeFilePaths, string themesRoot)
     {
-        var themesRoot = ThemePacksDir;
         Directory.CreateDirectory(themesRoot);
 
         return await Task.Run(() =>
@@ -995,12 +1023,21 @@ public partial class Config
     /// Writes configs to file. Never throws: a losing writer must not kill a closing window.
     /// </summary>
     /// <returns><c>false</c> if the file was not written; the reason is <see cref="SavingException"/>.</returns>
-    public async Task<bool> SaveAsync()
+    public Task<bool> SaveAsync()
     {
         // portable mode could not claim its folder; the app is quitting, never write anywhere else
-        if (ConfigMode.PortableError is not null) return false;
+        if (ConfigMode.PortableError is not null) return Task.FromResult(false);
 
-        var jsonFilePath = BHelper.ConfigDir(CONFIG_USER);
+        return SaveAsync(ConfigFolders.Current);
+    }
+
+
+    /// <summary>
+    /// Persist only the user layer, leaving the installation templates untouched.
+    /// </summary>
+    internal async Task<bool> SaveAsync(ConfigFolders folders)
+    {
+        var jsonFilePath = Path.Combine(folders.User, CONFIG_USER);
         var jsonOptions = BHelper.CreateJsonOptions();
         var jsonContext = new ConfigJsonContext(jsonOptions);
 
@@ -1055,7 +1092,15 @@ public partial class Config
     /// </param>
     /// <param name="forceUpdateBackground">Force updating background according to theme value</param>
     /// <exception cref="ArgumentException"></exception>
-    public async Task<bool> LoadCurrentThemeAsync(bool darkMode,
+    public Task<bool> LoadCurrentThemeAsync(bool darkMode,
+        bool useFallBackTheme, bool throwIfThemeInvalid, bool forceUpdateBackground)
+        => LoadCurrentThemeAsync(ConfigFolders.Current, darkMode, useFallBackTheme, throwIfThemeInvalid, forceUpdateBackground);
+
+
+    /// <summary>
+    /// Resolve both OS modes from the same theme folders when matching the stored background.
+    /// </summary>
+    internal async Task<bool> LoadCurrentThemeAsync(ConfigFolders folders, bool darkMode,
         bool useFallBackTheme, bool throwIfThemeInvalid, bool forceUpdateBackground)
     {
         // 1. get the theme folder name
@@ -1072,7 +1117,7 @@ public partial class Config
         }
 
         // 3. load theme pack
-        var th = await FindAndLoadThemePackAsync(themeFolderName, useFallBackTheme, throwIfThemeInvalid);
+        var th = await FindAndLoadThemePackAsync(folders, themeFolderName, useFallBackTheme, throwIfThemeInvalid);
 
         // 4. update the name of dark/light theme
         if (darkMode) DarkTheme = th.FolderName;
@@ -1096,7 +1141,7 @@ public partial class Config
             if (!string.IsNullOrEmpty(otherName)
                 && !otherName.Equals(th.FolderName, StringComparison.OrdinalIgnoreCase))
             {
-                var other = await FindAndLoadThemePackAsync(otherName, useFallBackTheme: false,
+                var other = await FindAndLoadThemePackAsync(folders, otherName, useFallBackTheme: false,
                     throwIfThemeInvalid: false);
                 isFollowingTheme = other.IsValid && currentBg == BHelper.ColorFromHex(other.Colors.BgColor);
             }
@@ -1118,24 +1163,24 @@ public partial class Config
     /// Finds the correct location of theme name and loads it.
     /// </summary>
     /// <exception cref="ArgumentException"></exception>
-    private static async Task<IgTheme> FindAndLoadThemePackAsync(string themeFolderName,
+    private static async Task<IgTheme> FindAndLoadThemePackAsync(ConfigFolders folders, string themeFolderName,
         bool useFallBackTheme, bool throwIfThemeInvalid)
     {
         // 1. look for theme pack in the Config dir
-        var themeConfigPath = BHelper.ConfigDir(Dir.Themes, themeFolderName);
+        var themeConfigPath = Path.Combine(folders.UserThemes, themeFolderName);
         var th = await new IgTheme().LoadAsync(themeConfigPath);
 
         if (!th.IsValid)
         {
             // 2. look for theme pack in the base dir
-            var baseThemeConfigPath = BHelper.BaseDir(Dir.Themes, themeFolderName);
+            var baseThemeConfigPath = Path.Combine(folders.BuiltInThemes, themeFolderName);
             th = await new IgTheme().LoadAsync(baseThemeConfigPath);
 
             // 3. cannot find theme, use fall back theme
             if (!th.IsValid && useFallBackTheme)
             {
                 // 4. load default theme
-                baseThemeConfigPath = BHelper.BaseDir(Dir.Themes, Const.DEFAULT_THEME);
+                baseThemeConfigPath = Path.Combine(folders.BuiltInThemes, Const.DEFAULT_THEME);
                 th = await new IgTheme().LoadAsync(baseThemeConfigPath);
             }
         }
@@ -1224,10 +1269,10 @@ public partial class Config
     /// Reads a Pro-only config layer: install BaseDir first, then ConfigDir, so a read-only install
     /// can still ship it. Returns <c>null</c> when the license is inactive or no file exists.
     /// </summary>
-    private static JsonDocument? ReadProConfigDocument(string configFileName)
+    private static JsonDocument? ReadProConfigDocument(ConfigFolders folders, string configFileName)
     {
-        var primaryPath = BHelper.BaseDir(configFileName);
-        var fallbackPath = BHelper.ConfigDir(configFileName);
+        var primaryPath = Path.Combine(folders.App, configFileName);
+        var fallbackPath = Path.Combine(folders.User, configFileName);
 
         if (!Core.IsProEnabled)
         {
@@ -1248,14 +1293,14 @@ public partial class Config
     /// <summary>
     /// Reads <see cref="CONFIG_DEFAULT"/>, the sole reader of it. Pro only.
     /// </summary>
-    private static JsonDocument? ReadDefaultConfigDocument() => ReadProConfigDocument(CONFIG_DEFAULT);
+    private static JsonDocument? ReadDefaultConfigDocument(ConfigFolders folders) => ReadProConfigDocument(folders, CONFIG_DEFAULT);
 
 
     /// <summary>
     /// Reads <see cref="CONFIG_ADMIN"/>, the sole reader of it. Pro only. The BaseDir copy always
     /// wins so a user cannot override a machine-wide admin config from AppData.
     /// </summary>
-    private static JsonDocument? ReadAdminConfigDocument() => ReadProConfigDocument(CONFIG_ADMIN);
+    private static JsonDocument? ReadAdminConfigDocument(ConfigFolders folders) => ReadProConfigDocument(folders, CONFIG_ADMIN);
 
 
     /// <summary>
@@ -1398,11 +1443,11 @@ public partial class Config
     /// <summary>
     /// Captures <see cref="AdminLockedConfigs"/> and <see cref="LockedFeatures"/> from an own guarded read of <see cref="CONFIG_ADMIN"/>, so admin enforcement survives an unreadable user config.
     /// </summary>
-    private static void LoadAdminPolicies()
+    private static void LoadAdminPolicies(ConfigFolders folders)
     {
         try
         {
-            using var adminDoc = ReadAdminConfigDocument();
+            using var adminDoc = ReadAdminConfigDocument(folders);
             var effectiveAdminDoc = IsCompatibleConfigLayer(adminDoc) ? adminDoc : null;
 
             AdminLockedConfigs = BuildAdminLockedConfigs(effectiveAdminDoc);
