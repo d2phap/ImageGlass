@@ -129,7 +129,7 @@
     "_ReachedFirstImage": "Se alcanzó la primera imagen",
     "_ReachedLastImage": "Se alcanzó la última imagen",
     "_SwitchedToNextFolder": "Cambié a la siguiente carpeta\n{0}",
-    "_SwitchedToPreviousFolder": "Cambié a la carpeta anterior",
+    "_SwitchedToPreviousFolder": "Cambié a la carpeta anterior\n{0}",
     "_ClipboardImage": "Imagen del portapapeles",
     "_PlayMotionVideo": "Reproducir vídeo de movimiento",
     "_Slogan": "Un visor de fotos rápido y fluido",

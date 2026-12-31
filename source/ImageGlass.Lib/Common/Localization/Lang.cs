@@ -21,7 +21,6 @@ using ImageGlass.Common.Types.JsonTypeConverters;
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -44,6 +43,21 @@ public class Lang
     /// Minimum <see cref="LangMetadata.MinVersion"/> a pack must declare to be compatible.
     /// </summary>
     public static float SPEC_VERSION => 10;
+
+
+    private static readonly LangJsonContext _jsonContext = CreateJsonContext();
+
+
+    /// <summary>
+    /// Match the pack reader's JSON syntax and reject nulls in required fields.
+    /// </summary>
+    private static LangJsonContext CreateJsonContext()
+    {
+        var options = BHelper.CreateJsonOptions();
+        options.ReadCommentHandling = JsonCommentHandling.Skip;
+        options.RespectNullableAnnotations = true;
+        return new LangJsonContext(options);
+    }
 
 
     #region JSON Serializable Properties
@@ -156,23 +170,16 @@ public class Lang
     {
         if (!File.Exists(FilePath)) return;
 
-        // 1. create json context
-        var jsonOptions = BHelper.CreateJsonOptions();
-        var jsonContext = new LangJsonContext(jsonOptions);
-
         try
         {
-            // 2. load language strings
-            var lang = await BHelper.ReadJsonFromFileAsync(FilePath, jsonContext.Lang);
+            var lang = await BHelper.ReadJsonFromFileAsync(FilePath, _jsonContext.Lang);
             if (lang == null) return;
 
-            // 3. store the language strings
-            Metadata = lang.Metadata;
             Items = lang.Items.ToFrozenDictionary();
+            Metadata = lang.Metadata;
         }
         catch (Exception ex)
         {
-            // don't let a bad pack abort startup, but surface it (this silently hid a real bug)
             System.Diagnostics.Debug.WriteLine($"[Lang.LoadAsync] failed for '{FilePath}': {ex.Message}");
         }
     }
@@ -183,9 +190,9 @@ public class Lang
     /// </summary>
     public async Task SaveAsFileAsync(string filePath)
     {
-        var lang = new Lang()
+        var lang = new Lang
         {
-            Metadata = Metadata,
+            Metadata = Metadata with { },
             Items = Items,
         };
 
@@ -196,11 +203,7 @@ public class Lang
             lang.Metadata.Author = "<Your_name_here>";
         }
 
-
-        var jsonOptions = BHelper.CreateJsonOptions();
-        var jsonContext = new LangJsonContext(jsonOptions);
-
-        await BHelper.WriteJsonToFileAsync(filePath, lang, jsonContext.Lang);
+        await BHelper.WriteJsonToFileAsync(filePath, lang, _jsonContext.Lang);
     }
 
 
@@ -209,7 +212,7 @@ public class Lang
     /// </summary>
     public static LangId? GetKey(string? key)
     {
-        if (Enum.TryParse<LangId>(key, out var langKey))
+        if (Enum.TryParse<LangId>(key, out var langKey) && Enum.GetName(langKey) == key)
         {
             return langKey;
         }
@@ -242,34 +245,23 @@ public class Lang
     public string Get(LangId? key, params object?[] args)
     {
         if (key is null) return string.Empty;
-        string? value = null;
 
-
-        // 1. try getting value from language file
-        if (Items.TryGetValue(key.Value, out value))
+        if (Items.TryGetValue(key.Value, out var translation))
         {
-            // do nothing
+            if (args.Length == 0) return translation;
+
+            try
+            {
+                return string.Format(translation, args);
+            }
+            catch (FormatException)
+            {
+                // A translation can reference placeholders the caller doesn't supply.
+            }
         }
 
-        // 2. try getting value from default language dictionary
-        else if (DefaultLangMap.TryGetValue(key.Value, out value))
-        {
-            // do nothing
-        }
-        else
-        {
-            return string.Empty;
-        }
-
-
-        // 3. if value has arguments, return the formatted string
-        if (args.Length > 0)
-        {
-            return string.Format(value, args);
-        }
-
-        // 4. returns the non-formatted string
-        return value;
+        if (!DefaultLangMap.TryGetValue(key.Value, out var english)) return string.Empty;
+        return args.Length == 0 ? english : string.Format(english, args);
     }
 
 
@@ -298,9 +290,11 @@ public class Lang
             return fileNameOrPath;
 
         var userPath = BHelper.ConfigDir(Dir.Language, fileNameOrPath);
-        if (File.Exists(userPath)) return userPath;
+        var builtInPath = BHelper.BaseDir(Dir.Language, fileNameOrPath);
+        if (userPath == builtInPath || !File.Exists(userPath)) return builtInPath;
 
-        return BHelper.BaseDir(Dir.Language, fileNameOrPath);
+        // Keep selection consistent with discovery when the user copy was rejected.
+        return File.Exists(builtInPath) && !IsPackFileCompatible(userPath) ? builtInPath : userPath;
     }
 
 
@@ -309,7 +303,7 @@ public class Lang
     /// from the Config dir. Incompatible packs are skipped. Packs are de-duplicated by file name
     /// (a user pack shadows a built-in one of the same name). The result is sorted by local name.
     /// </summary>
-    public static async Task<List<Lang>> LoadAllLanguagePacksAsync()
+    public static Task<List<Lang>> LoadAllLanguagePacksAsync() => Task.Run(() =>
     {
         var found = new Dictionary<string, Lang>(StringComparer.OrdinalIgnoreCase);
 
@@ -320,10 +314,10 @@ public class Lang
 
             foreach (var file in Directory.EnumerateFiles(rootDir, "*.iglang.json"))
             {
-                if (GetPackMinVersion(file) < SPEC_VERSION) continue;
+                var lang = ReadCompatiblePack(file);
+                if (lang == null) continue;
 
-                var lang = new Lang(file);
-                await lang.LoadAsync().ConfigureAwait(false);
+                lang.Items = lang.Items.ToFrozenDictionary();
                 found[lang.FileName] = lang;
             }
         }
@@ -331,7 +325,7 @@ public class Lang
         return found.Values
             .OrderBy(l => l.Metadata.LocalName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
-    }
+    });
 
 
     /// <summary>
@@ -352,8 +346,7 @@ public class Lang
             {
                 if (!File.Exists(file)) continue;
 
-                // reject packs made for an older version (see GetPackMinVersion)
-                if (GetPackMinVersion(file) < SPEC_VERSION)
+                if (ReadCompatiblePack(file) == null)
                 {
                     incompatible.Add(GetPackFileName(file));
                     continue;
@@ -379,32 +372,38 @@ public class Lang
     public static bool IsPackFileCompatible(string? filePath)
     {
         if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) return true;
-        return GetPackMinVersion(filePath) >= SPEC_VERSION;
+        return ReadCompatiblePack(filePath) != null;
     }
 
 
     /// <summary>
-    /// Reads a pack's declared <c>_Metadata.MinVersion</c> from the file. Returns 0 (incompatible)
-    /// when the file is invalid or the value is missing. MinVersion may be a number or a string.
+    /// Require an explicit version before deserialization can supply the English default.
     /// </summary>
-    private static float GetPackMinVersion(string filePath)
+    private static Lang? ReadCompatiblePack(string filePath)
     {
         try
         {
             using var doc = BHelper.ReadJsonDocFromFile(filePath);
             if (doc?.RootElement is not { ValueKind: JsonValueKind.Object } root
                 || !root.TryGetProperty("_Metadata", out var meta)
+                || meta.ValueKind != JsonValueKind.Object
                 || !meta.TryGetProperty(nameof(LangMetadata.MinVersion), out var ver))
-                return 0;
+                return null;
 
-            if (ver.ValueKind == JsonValueKind.Number && ver.TryGetSingle(out var num)) return num;
-            if (ver.ValueKind == JsonValueKind.String
-                && float.TryParse(ver.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var str))
-                return str;
+            var version = ver.Deserialize(_jsonContext.Single);
+            if (!float.IsFinite(version) || version < SPEC_VERSION) return null;
+
+            var lang = root.Deserialize(_jsonContext.Lang);
+            if (lang?.Metadata.MinVersion != version) return null;
+
+            lang.FilePath = filePath;
+            return lang;
         }
-        catch { }
-
-        return 0;
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Lang.ReadCompatiblePack] failed for '{filePath}': {ex.Message}");
+            return null;
+        }
     }
 
 
