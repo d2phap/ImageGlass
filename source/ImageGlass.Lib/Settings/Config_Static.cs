@@ -602,6 +602,17 @@ public partial class Config
             var config = JsonSerializer.Deserialize(mergedJson, jsonContext.Config)
                 ?? throw new FileLoadException("IGE: Could not parse merged config.");
 
+            // Remember the values underneath the CLI layer, including settings absent from disk.
+            // Keep the existing merge order (admin > CLI > user > default).
+            if (cliOverrides.Count > 0)
+            {
+                var persistentJson = MergeJsonLayers(effectiveDefaultDoc, effectiveUserDoc, [], effectiveAdminDoc);
+                var persistent = JsonSerializer.Deserialize(persistentJson, jsonContext.Config)
+                    ?? throw new FileLoadException("IGE: Could not parse config without CLI overrides.");
+
+                config.RememberCliOriginalValues(persistent, cliOverrides.Keys);
+            }
+
             // 8. migrate if config version changed
             appConfig = MigrateUserConfigFile(config);
 
@@ -745,6 +756,8 @@ public partial class Config
 
             // copy all values, but never let a forwarded CLI override mutate an admin-locked setting
             // (preserves the admin > CLI precedence of Load; mirrors SettingsViewModel.CommitAsync)
+            config.RememberCliOriginalValues(config, overrides.Keys);
+
             foreach (var kvp in updated._values)
             {
                 if (IsConfigLocked(kvp.Key)) continue;
@@ -1008,7 +1021,7 @@ public partial class Config
 
         try
         {
-            await BHelper.WriteJsonToFileAsync(jsonFilePath, this, jsonContext.Config);
+            await BHelper.WriteJsonToFileAsync(jsonFilePath, GetConfigForSave(), jsonContext.Config);
             SavingException = null;
             return true;
         }
@@ -1184,6 +1197,50 @@ public partial class Config
 
 
 
+    #region CLI override persistence
+
+    // A null value means the setting was absent and should fall back to its developer default.
+    private readonly Dictionary<ConfigId, object?> _cliOriginalValues = [];
+
+    private void RememberCliOriginalValues(Config persistent, IEnumerable<string> keys)
+    {
+        foreach (var key in keys)
+        {
+            if (!Enum.TryParse<ConfigId>(key, ignoreCase: true, out var id)
+                || !string.Equals(key, id.ToString(), StringComparison.OrdinalIgnoreCase)
+                || IsConfigLocked(id))
+                continue;
+
+            // Forwarded arguments can override the same key repeatedly. Keep the first value.
+            _cliOriginalValues.TryAdd(id, persistent._values.GetValueOrDefault(id));
+        }
+    }
+
+
+    private Config GetConfigForSave()
+    {
+        if (_cliOriginalValues.Count == 0) return this;
+
+        // Save ordinary changes, but restore the values underneath the CLI layer in a
+        // separate Config so the live window keeps its session-specific settings.
+        var persistent = new Config { _Metadata = _Metadata };
+        foreach (var kvp in _values)
+            persistent._values.Add(kvp.Key, kvp.Value);
+
+        foreach (var (id, value) in _cliOriginalValues)
+        {
+            if (value is null)
+                persistent._values.Remove(id);
+            else
+                persistent._values[id] = value;
+        }
+
+        return persistent;
+    }
+
+    #endregion // CLI override persistence
+
+
     #region Private static methods (config merge)
 
     /// <summary>
@@ -1282,7 +1339,9 @@ public partial class Config
 
             var key = kvPart[..eqIdx].Trim();
             var value = kvPart[(eqIdx + 1)..].Trim();
-            if (key.Length == 0) continue;
+            // CLI arguments override settings, not the configuration file's metadata.
+            if (key.Length == 0 || string.Equals(key, nameof(_Metadata), StringComparison.OrdinalIgnoreCase))
+                continue;
 
             // Security: never accept security-sensitive keys from the command line.
             if (_fileOnlyKeys.Contains(key))
