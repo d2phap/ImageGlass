@@ -30,6 +30,7 @@ using System.Buffers;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -563,6 +564,8 @@ public partial class Config
     public static Config Load(string configFileName, string[]? cliArgs = null)
     {
         Config? appConfig = null;
+        LoadingException = null;
+        IncompatibleUserConfigPath = null;
 
         // read before (and independently of) the main load: a corrupt igconfig.json aborts it into the catch
         LoadAdminPolicies();
@@ -743,11 +746,10 @@ public partial class Config
             var updated = JsonSerializer.Deserialize(mergedJson, jsonContext.Config);
             if (updated == null) return;
 
-            // copy all values, but never let a forwarded CLI override mutate an admin-locked setting
-            // (preserves the admin > CLI precedence of Load; mirrors SettingsViewModel.CommitAsync)
+            // The round trip also recreates collections the caller never mentioned.
             foreach (var kvp in updated._values)
             {
-                if (IsConfigLocked(kvp.Key)) continue;
+                if (!overrides.ContainsKey(kvp.Key.ToString()) || IsConfigLocked(kvp.Key)) continue;
                 config.Set(kvp.Key, kvp.Value);
             }
         }
@@ -774,7 +776,8 @@ public partial class Config
             // a whole config file may be passed in; its metadata is not a setting
             if (string.Equals(prop.Name, nameof(_Metadata), StringComparison.OrdinalIgnoreCase)) continue;
 
-            if (!Enum.TryParse<ConfigId>(prop.Name, ignoreCase: true, out var id))
+            if (prop.Name.Contains(',') || !Enum.TryParse<ConfigId>(prop.Name, ignoreCase: true, out var id)
+                || !Enum.IsDefined(id))
             {
                 unknownKeys.Add(prop.Name);
                 continue;
@@ -798,9 +801,9 @@ public partial class Config
                 continue;
             }
 
-            // key by the canonical enum name so two case variants cannot both be written
-            overrides[id.ToString()] = prop.Value.GetRawText();
-            targetIds.Add(id);
+            var key = id.ToString();
+            if (!overrides.ContainsKey(key)) targetIds.Add(id);
+            overrides[key] = prop.Value.GetRawText();
         }
 
         // 3. refuse the whole batch on a bad name, rather than applying half of it
@@ -1367,10 +1370,28 @@ public partial class Config
 
         foreach (var prop in doc.RootElement.EnumerateObject())
         {
+            // An unreadable version must not invalidate an otherwise compatible layer on deserialization.
+            if (prop.Name.Equals(nameof(_Metadata), StringComparison.OrdinalIgnoreCase)
+                && !CanReadMetadata(prop.Value)) continue;
+
             map.TryAdd(prop.Name, prop.Value);
         }
 
         return map;
+    }
+
+
+    /// <summary>
+    /// Hand-written profiles may omit the version or store it as a quoted number.
+    /// </summary>
+    private static bool CanReadMetadata(JsonElement metadata)
+    {
+        if (metadata.ValueKind != JsonValueKind.Object) return false;
+        if (!TryGetPropertyIgnoreCase(metadata, nameof(ConfigMetadata.Version), out var version)) return true;
+
+        return version.ValueKind == JsonValueKind.Number
+            || (version.ValueKind == JsonValueKind.String
+                && float.TryParse(version.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out _));
     }
 
 
@@ -1409,8 +1430,9 @@ public partial class Config
         var ids = new HashSet<ConfigId>();
         foreach (var prop in adminDoc.RootElement.EnumerateObject())
         {
-            // match case-insensitively like the merge; _Metadata never parses to a ConfigId
-            if (Enum.TryParse<ConfigId>(prop.Name, ignoreCase: true, out var id)) ids.Add(id);
+            // Only lock names the JSON deserializer can actually bind.
+            if (Enum.TryParse<ConfigId>(prop.Name, ignoreCase: true, out var id)
+                && prop.Name.Equals(Enum.GetName(id), StringComparison.OrdinalIgnoreCase)) ids.Add(id);
         }
 
         return ids.ToFrozenSet();

@@ -1189,22 +1189,20 @@ public partial class Config : PhReactive
     /// </summary>
     public IReadOnlyList<string> PurgePluginFileFormats(IEnumerable<string> extensions)
     {
-        var current = FileFormats;
+        var next = new HashSet<string>(FileFormats, StringComparer.OrdinalIgnoreCase);
         var defaults = new HashSet<string>(DefaultFileFormats, StringComparer.OrdinalIgnoreCase);
         var removed = new List<string>();
 
         foreach (var ext in extensions)
         {
             if (string.IsNullOrWhiteSpace(ext)) continue;
-            var normalized = ext.StartsWith('.') ? ext : "." + ext;
+            var normalized = ext.Trim();
+            if (!normalized.StartsWith('.')) normalized = "." + normalized;
             if (defaults.Contains(normalized)) continue; // keep built-in formats
-            if (current.Contains(normalized)) removed.Add(normalized);
+            if (next.Remove(normalized)) removed.Add(normalized);
         }
 
         if (removed.Count == 0) return [];
-
-        var next = new HashSet<string>(current, StringComparer.OrdinalIgnoreCase);
-        foreach (var ext in removed) next.Remove(ext);
 
         FileFormats = next;
         return removed;
