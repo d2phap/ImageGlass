@@ -89,7 +89,7 @@ public class EditingApp
 
             var exts = key.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
-            if (exts.Contains(ext)) return app;                  // exact extension match wins
+            if (exts.Contains(ext, StringComparer.OrdinalIgnoreCase)) return app;
             if (exts.Contains(ALL_EXTENSIONS)) wildcardApp = app; // remember the catch-all as a fallback
         }
 

@@ -17,7 +17,6 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using System;
-using System.ComponentModel;
 
 namespace ImageGlass.Common.Types;
 
@@ -37,23 +36,20 @@ public partial class PhDisposable : PhReactive, IDisposable
     /// <summary>
     /// Gets a value indicating whether the object has been disposed.
     /// </summary>
-    public bool IsDisposed => _isDisposed;
+    public bool IsDisposed => _isDisposed.Value;
 
     protected virtual void Dispose(bool disposing)
     {
-        if (IsDisposed) return;
+        if (!_isDisposed.SetTrue() || !disposing) return;
 
-        if (disposing)
+        try
         {
-            // Free any other managed objects here.
             OnDisposing();
-
-            // remove PropertyChanged events
+        }
+        finally
+        {
             CleanUpPropertyChangedEvents();
         }
-
-        // Free any unmanaged objects here.
-        _isDisposed.SetTrue();
     }
 
     public virtual void Dispose()

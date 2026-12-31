@@ -26,13 +26,14 @@ namespace ImageGlass.Common.Types;
 public sealed class SKImageRef
 {
     private SKImage? _image;
-    private int _refCount;
-    private int _disposeRequested;
+    private readonly Lock _gate = new();
+    private int _owners;
+    private int _leases;
 
     /// <summary>
     /// Gets the referenced image instance.
     /// </summary>
-    public SKImage? Image => _image;
+    public SKImage? Image => Volatile.Read(ref _image);
 
 
     /// <summary>
@@ -41,9 +42,8 @@ public sealed class SKImageRef
     /// <param name="image">The image to reference.</param>
     public SKImageRef(SKImage? image)
     {
-        // Store the image and initialize the owner reference count.
         _image = image;
-        _refCount = image is null ? 0 : 1;
+        _owners = image is null ? 0 : 1;
     }
 
 
@@ -52,9 +52,10 @@ public sealed class SKImageRef
     /// </summary>
     public void KeepAlive()
     {
-        // No-op if the image is already cleared.
-        if (_image is null) return;
-        Interlocked.Increment(ref _refCount);
+        lock (_gate)
+        {
+            if (_image is not null) _owners++;
+        }
     }
 
 
@@ -64,45 +65,41 @@ public sealed class SKImageRef
     /// <returns>An <see cref="ImageLease"/> that must be disposed, or <see langword="null"/>.</returns>
     public ImageLease? Acquire()
     {
-        var image = _image;
+        lock (_gate)
+        {
+            if (_image.IsDisposed()) return null;
 
-        // Reject disposed or missing images.
-        if (image is null || image.IsDisposed()) return null;
-
-        // Track an active lease.
-        Interlocked.Increment(ref _refCount);
-        return new ImageLease(this, image);
+            _leases++;
+            return new ImageLease(this, _image);
+        }
     }
 
 
     /// <summary>
     /// Requests disposal once the reference count reaches zero.
     /// </summary>
-    public void RequestDispose()
-    {
-        // Nothing to dispose if the image was cleared.
-        if (_image is null) return;
-
-        // Mark disposal and release the current owner reference.
-        Interlocked.Exchange(ref _disposeRequested, 1);
-        Release();
-    }
+    public void RequestDispose() => Release(isLease: false);
 
 
     /// <summary>
-    /// Releases a reference and disposes the image when eligible.
+    /// Owner cleanup must never consume a render lease.
     /// </summary>
-    private void Release()
+    private void Release(bool isLease)
     {
-        // Dispose only when all references are released and disposal was requested.
-        if (Interlocked.Decrement(ref _refCount) == 0 && _disposeRequested == 1)
+        SKImage? image;
+        lock (_gate)
         {
-            var image = Interlocked.Exchange(ref _image, null);
-            image?.Dispose();
+            ref var count = ref (isLease ? ref _leases : ref _owners);
+            if (count == 0) return;
+            count--;
+            if (_owners != 0 || _leases != 0) return;
+
+            image = _image;
+            _image = null;
         }
+
+        image?.Dispose();
     }
-
-
 
 
     public sealed class ImageLease : IDisposable
@@ -130,7 +127,7 @@ public sealed class SKImageRef
         {
             // Swap the owner to prevent double-release.
             var owner = Interlocked.Exchange(ref _owner, null);
-            owner?.Release();
+            owner?.Release(isLease: true);
         }
     }
 
@@ -145,7 +142,7 @@ public sealed class SKImageRef
     public static void Set(ref SKImageRef? srcImg, SKImage? newImg, SKImageRef? shareFrom = null)
     {
         // Avoid unnecessary work when the same image is already assigned.
-        if (ReferenceEquals(srcImg?.Image, newImg)) return;
+        if (newImg is not null && ReferenceEquals(srcImg?.Image, newImg)) return;
 
         // Dispose the existing reference if needed.
         srcImg?.RequestDispose();

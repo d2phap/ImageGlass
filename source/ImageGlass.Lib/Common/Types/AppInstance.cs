@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using Avalonia.Threading;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
 using System.Threading;
@@ -33,6 +34,8 @@ public partial class AppInstance : PhDisposable
     // Windows uses a named mutex; Unix cannot, so it locks a file instead (see TryLockFile)
     private readonly Mutex? _mutex;
     private readonly FileStream? _lockFile;
+    private readonly CancellationTokenSource? _stop;
+    private readonly Task? _server;
 
 
     /// <summary>
@@ -58,8 +61,11 @@ public partial class AppInstance : PhDisposable
 
         if (OperatingSystem.IsWindows())
         {
-            _mutex = new Mutex(true, id, out var isFirstInstance);
+            // The name signals presence. Ownership would tie shutdown to the creating thread.
+            var mutex = new Mutex(false, id, out var isFirstInstance);
             IsFirstInstance = isFirstInstance;
+            if (isFirstInstance) _mutex = mutex;
+            else mutex.Dispose();
         }
         else
         {
@@ -69,7 +75,8 @@ public partial class AppInstance : PhDisposable
         // start the pipe server
         if (IsFirstInstance)
         {
-            StartPipeServer();
+            _stop = new CancellationTokenSource();
+            _server = Task.Run(() => RunPipeServerAsync(_stop.Token));
         }
     }
 
@@ -107,14 +114,18 @@ public partial class AppInstance : PhDisposable
     {
         base.OnDisposing();
 
-        if (_mutex is not null && IsFirstInstance)
+        // Close the pipe before another process can claim the same name.
+        try
         {
-            _mutex.ReleaseMutex();
-            _mutex.Dispose();
+            _stop?.Cancel();
+            _server?.GetAwaiter().GetResult();
         }
-
-        // releases the lock; the empty file is left behind for the next instance to re-lock
-        _lockFile?.Dispose();
+        finally
+        {
+            _stop?.Dispose();
+            _mutex?.Dispose();
+            _lockFile?.Dispose();
+        }
     }
 
 
@@ -124,8 +135,9 @@ public partial class AppInstance : PhDisposable
     /// <returns><c>false</c> if no existing instance took them, so the caller must start normally.</returns>
     public bool SendArgsToExistingInstances(string cmd, params string[] args)
     {
-        // only send if this is NOT the first instance
-        if (IsFirstInstance) return false;
+        if (IsFirstInstance || IsDisposed) return false;
+        if (cmd.AsSpan().ContainsAny('\r', '\n')
+            || Array.Exists(args, arg => arg.AsSpan().ContainsAny('\r', '\n'))) return false;
 
         try
         {
@@ -155,63 +167,54 @@ public partial class AppInstance : PhDisposable
 
 
     /// <summary>
-    /// Starts a pipe server on a background thread.
+    /// Read complete commands until the instance releases its pipe.
     /// </summary>
-    private void StartPipeServer()
+    private async Task RunPipeServerAsync(CancellationToken token)
     {
-        _ = Task.Run(() => StartPipeServerAsync__());
-    }
-
-
-    /// <summary>
-    /// Start a pipe server.
-    /// </summary>
-    private async Task StartPipeServerAsync__()
-    {
-        while (!IsDisposed)
+        while (!token.IsCancellationRequested)
         {
             try
             {
-                // create pipe server & reader
                 using var server = new NamedPipeServerStream(_pipeName,
                     PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                await server.WaitForConnectionAsync(token).ConfigureAwait(false);
                 using var reader = new StreamReader(server);
+                var message = await ReadInvocationAsync(_id, reader, token).ConfigureAwait(false);
+                if (message is null) continue;
 
-                // wait for connection
-                await server.WaitForConnectionAsync();
-
-
-                // read first line which contains the number of arguments
-                var countStr = await reader.ReadLineAsync();
-                if (!int.TryParse(countStr, out var argsCount)) continue;
-
-
-                // create array to hold the arguments
-                var args = new string[argsCount - 1]; // exclude cmd (first args)
-                var cmd = string.Empty;
-
-
-                // read each argument line by line
-                for (int i = 0; i < argsCount; i++)
-                {
-                    var text = await reader.ReadLineAsync() ?? string.Empty;
-
-                    if (i == 0) cmd = text;
-                    else args[i - 1] = text;
-                }
-
-
-                // trigger event
                 Dispatcher.UIThread.Post(() =>
                 {
-                    InstanceInvoked?.Invoke(this, new InstanceInvokedEventArgs(_id, cmd, args));
+                    if (!IsDisposed) InstanceInvoked?.Invoke(this, message);
                 });
             }
-            catch { }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { break; }
         }
     }
 
 
+    /// <summary>
+    /// Read the command and its arguments without allocating from an unverified count.
+    /// </summary>
+    private static async Task<InstanceInvokedEventArgs?> ReadInvocationAsync(string id, TextReader reader, CancellationToken token)
+    {
+        var header = await reader.ReadLineAsync(token).ConfigureAwait(false);
+        if (!int.TryParse(header, out var count) || count < 1) return null;
+
+        var command = await reader.ReadLineAsync(token).ConfigureAwait(false);
+        if (command is null) return null;
+
+        var args = new List<string>();
+        for (var i = 1; i < count; i++)
+        {
+            var arg = await reader.ReadLineAsync(token).ConfigureAwait(false);
+            if (arg is null) return null;
+            args.Add(arg);
+        }
+
+        return new InstanceInvokedEventArgs(id, command, [.. args]);
+    }
 }
 
 

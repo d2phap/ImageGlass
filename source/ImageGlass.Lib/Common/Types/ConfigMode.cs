@@ -72,7 +72,7 @@ public static class ConfigMode
 
         try
         {
-            using (File.Create(probePath, 1, FileOptions.DeleteOnClose)) { }
+            using var probe = new FileStream(probePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
             return null;
         }
         catch (Exception ex)

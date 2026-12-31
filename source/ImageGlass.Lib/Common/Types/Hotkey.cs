@@ -215,12 +215,7 @@ public class Hotkey
     /// </summary>
     public bool IsSame(Key key, KeyModifiers modifiers = KeyModifiers.None)
     {
-        if (Key != key) return false;
-        if (Control && !modifiers.HasFlag(KeyModifiers.Control)) return false;
-        if (Shift && !modifiers.HasFlag(KeyModifiers.Shift)) return false;
-        if (Alt && !modifiers.HasFlag(KeyModifiers.Alt)) return false;
-
-        return true;
+        return Key == key && Modifiers == modifiers;
     }
 
 
@@ -309,9 +304,8 @@ public class Hotkey
 
         if (_keyAliases.TryGetValue(name, out key)) return true;
 
-        // Enum.TryParse() also reads the numeric value, which would silently turn a typed digit
-        // ("1") into an unrelated key (Key.Cancel), so only names get through
-        if (!char.IsAsciiLetter(name[0])) return false;
+        // Enum.TryParse accepts numeric IDs and comma-separated combinations as well as names.
+        if (!char.IsAsciiLetter(name[0]) || name.Contains(',')) return false;
 
         return Enum.TryParse(name, true, out key) && key != Key.None;
     }

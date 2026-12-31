@@ -57,9 +57,8 @@ public static class Resx
     /// </summary>
     public static Color GetBrushColor(ResxId resxId, Color fallback)
     {
-        var brush = Get<IBrush?>(resxId) as ISolidColorBrush;
-
-        return brush?.Color ?? fallback;
+        return App.Current?.TryGetResource(GetResxName(resxId), out var value) == true
+            && value is ISolidColorBrush brush ? brush.Color : fallback;
     }
 
 

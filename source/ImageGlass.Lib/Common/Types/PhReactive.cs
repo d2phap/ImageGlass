@@ -127,9 +127,16 @@ public partial class PhReactive : INotifyPropertyChanged
     /// </summary>
     public void WithNoReactive(Action fn)
     {
+        var previous = SuspendReactivity;
         SuspendReactivity = true;
-        fn();
-        SuspendReactivity = false;
+        try
+        {
+            fn();
+        }
+        finally
+        {
+            SuspendReactivity = previous;
+        }
     }
 
     #endregion IgReactive > Methods
