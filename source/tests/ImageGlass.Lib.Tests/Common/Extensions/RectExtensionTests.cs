@@ -217,10 +217,10 @@ public sealed class RectExtensionTests
 
 
     /// <summary>
-    /// Saved bounds use XYWH order and semicolons even with decimal commas.
+    /// Saved bounds keep invariant decimal points and XYWH order across cultures.
     /// </summary>
     [Fact]
-    public void ToStringDelimiter_KeepsCoordinateOrder()
+    public void ToStringDelimiter_UsesInvariantCoordinates()
     {
         var rect = new Rect(-10.5, 2.25, 4, 8);
         Assert.Equal(new[] { -10.5, 2.25, 4, 8 }, rect.ToArray());
@@ -229,7 +229,7 @@ public sealed class RectExtensionTests
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
-            Assert.Equal("-10,5;2,25;4;8", rect.ToStringDelimiter());
+            Assert.Equal("-10.5;2.25;4;8", rect.ToStringDelimiter());
         }
         finally
         {

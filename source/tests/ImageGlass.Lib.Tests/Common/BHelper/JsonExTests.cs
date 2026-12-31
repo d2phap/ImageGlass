@@ -20,6 +20,7 @@ using ImageGlass.Common;
 using ImageGlass.Common.Types;
 using ImageGlass.Common.Types.JsonTypeConverters;
 using System;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -144,7 +145,7 @@ public sealed class JsonExTests : IDisposable
         var json = File.ReadAllText(FilePath);
         Assert.Contains("\n", json);
         Assert.Contains(settings.Label, json);
-        Assert.Contains(settings.Created.ToString(Const.DATETIME_FORMAT), json);
+        Assert.Contains(settings.Created.ToString(Const.DATETIME_FORMAT, CultureInfo.InvariantCulture), json);
         Assert.DoesNotContain(nameof(HelperSettings.Optional), json);
         Assert.DoesNotContain(nameof(HelperSettings.IsReady), json);
 
