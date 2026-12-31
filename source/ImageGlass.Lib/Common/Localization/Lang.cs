@@ -16,7 +16,6 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-using ImageGlass.Common.Types;
 using ImageGlass.Common.Types.JsonTypeConverters;
 using System;
 using System.Collections.Frozen;
@@ -289,8 +288,17 @@ public class Lang
         if (string.IsNullOrEmpty(fileNameOrPath) || Path.IsPathRooted(fileNameOrPath))
             return fileNameOrPath;
 
-        var userPath = BHelper.ConfigDir(Dir.Language, fileNameOrPath);
-        var builtInPath = BHelper.BaseDir(Dir.Language, fileNameOrPath);
+        return ResolveFilePath(ConfigFolders.Current, fileNameOrPath);
+    }
+
+
+    /// <summary>
+    /// Resolves a pack name against the user and app language folders.
+    /// </summary>
+    internal static string ResolveFilePath(ConfigFolders folders, string fileName)
+    {
+        var userPath = Path.Combine(folders.UserLanguages, fileName);
+        var builtInPath = Path.Combine(folders.BuiltInLanguages, fileName);
         if (userPath == builtInPath || !File.Exists(userPath)) return builtInPath;
 
         // Keep selection consistent with discovery when the user copy was rejected.
@@ -303,12 +311,19 @@ public class Lang
     /// from the Config dir. Incompatible packs are skipped. Packs are de-duplicated by file name
     /// (a user pack shadows a built-in one of the same name). The result is sorted by local name.
     /// </summary>
-    public static Task<List<Lang>> LoadAllLanguagePacksAsync() => Task.Run(() =>
+    public static Task<List<Lang>> LoadAllLanguagePacksAsync()
+        => LoadAllLanguagePacksAsync(ConfigFolders.Current);
+
+
+    /// <summary>
+    /// Lists the language packs available to one profile.
+    /// </summary>
+    internal static Task<List<Lang>> LoadAllLanguagePacksAsync(ConfigFolders folders) => Task.Run(() =>
     {
         var found = new Dictionary<string, Lang>(StringComparer.OrdinalIgnoreCase);
 
         // base dir (built-in) first, then Config dir (user) so user packs win on a name clash
-        foreach (var rootDir in new[] { BHelper.BaseDir(Dir.Language), BHelper.ConfigDir(Dir.Language) })
+        foreach (var rootDir in new[] { folders.BuiltInLanguages, folders.UserLanguages }.Distinct())
         {
             if (!Directory.Exists(rootDir)) continue;
 
@@ -332,9 +347,16 @@ public class Lang
     /// Installs language packs by copying the given <c>*.iglang.json</c> files into the user
     /// language folder, skipping packs built for an older ImageGlass version.
     /// </summary>
-    public static async Task<LangPackInstallResult> InstallLanguagePacksAsync(IEnumerable<string> iglangFilePaths)
+    public static Task<LangPackInstallResult> InstallLanguagePacksAsync(IEnumerable<string> iglangFilePaths)
+        => InstallLanguagePacksAsync(ConfigFolders.Current, iglangFilePaths);
+
+
+    /// <summary>
+    /// Installs the selected packs into one profile.
+    /// </summary>
+    internal static async Task<LangPackInstallResult> InstallLanguagePacksAsync(ConfigFolders folders, IEnumerable<string> iglangFilePaths)
     {
-        var destDir = BHelper.ConfigDir(Dir.Language);
+        var destDir = folders.UserLanguages;
         Directory.CreateDirectory(destDir);
 
         return await Task.Run(() =>

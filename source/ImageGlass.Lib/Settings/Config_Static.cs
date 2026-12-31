@@ -44,6 +44,8 @@ internal readonly record struct ConfigFolders(string App, string User)
     public static ConfigFolders Current => new(BHelper.BaseDir(), BHelper.ConfigDir());
     public string BuiltInThemes => Path.Combine(App, Dir.Themes);
     public string UserThemes => BHelper.GetConfigDir(User, Dir.Themes);
+    public string BuiltInLanguages => Path.Combine(App, Dir.Language);
+    public string UserLanguages => BHelper.GetConfigDir(User, Dir.Language);
 }
 
 
