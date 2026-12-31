@@ -77,16 +77,16 @@ public sealed class ConfigPersistenceTests : IDisposable
         var config = Config.Load(ConfigPath);
         Config.ApplyCliOverrides(config, ["-p:ShowToolbar=false", "-p:ThumbnailSize=160"]);
         Assert.False(config.ShowToolbar);
-        Assert.Equal(160, config.ThumbnailSize);
+        Assert.Equal(160u, config.ThumbnailSize);
 
         Config.ApplyCliOverrides(config, ["-p:thumbnailSize=200"]);
-        Assert.Equal(200, config.ThumbnailSize);
+        Assert.Equal(200u, config.ThumbnailSize);
         config.ShowGallery = false;
 
         Assert.True(await config.SaveAsync(ConfigPath), Config.SavingException?.ToString());
         var reloaded = Config.Load(ConfigPath);
         Assert.True(reloaded.ShowToolbar);
-        Assert.Equal(120, reloaded.ThumbnailSize);
+        Assert.Equal(120u, reloaded.ThumbnailSize);
         Assert.False(reloaded.ShowGallery);
     }
 
@@ -101,6 +101,6 @@ public sealed class ConfigPersistenceTests : IDisposable
         Assert.True(await config.SaveAsync(ConfigPath), Config.SavingException?.ToString());
         var reloaded = Config.Load(ConfigPath);
         Assert.False(reloaded.ShowToolbar);
-        Assert.Equal(160, reloaded.ThumbnailSize);
+        Assert.Equal(160u, reloaded.ThumbnailSize);
     }
 }
