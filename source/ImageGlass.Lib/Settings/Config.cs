@@ -1123,6 +1123,7 @@ public partial class Config : PhReactive
     public void ResetToDefault()
     {
         _values.Clear();
+        _cliOriginalValues.Clear();
     }
 
 
