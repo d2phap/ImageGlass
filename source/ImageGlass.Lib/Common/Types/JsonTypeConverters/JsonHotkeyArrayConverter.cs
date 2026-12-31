@@ -49,10 +49,13 @@ public class JsonHotkeyArrayConverter : JsonConverter<Hotkey[]>
 
     public override Hotkey[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
+        if (reader.TokenType != JsonTokenType.StartArray)
+        {
+            reader.Skip();
+            return [];
+        }
+
         var hotkeys = new List<Hotkey>();
-
-        if (reader.TokenType != JsonTokenType.StartArray) return [.. hotkeys];
-
         while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
         {
             if (reader.TokenType != JsonTokenType.String)

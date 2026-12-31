@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using System;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -30,12 +31,12 @@ public class JsonDateTimeConverter : JsonConverter<DateTime>
 {
     public override void Write(Utf8JsonWriter writer, DateTime date, JsonSerializerOptions options)
     {
-        writer.WriteStringValue(date.ToString(Const.DATETIME_FORMAT));
+        writer.WriteStringValue(date.ToString(Const.DATETIME_FORMAT, CultureInfo.InvariantCulture));
     }
 
     public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        return DateTime.ParseExact(reader.GetString()!, Const.DATETIME_FORMAT, null);
+        return DateTime.ParseExact(reader.GetString()!, Const.DATETIME_FORMAT, CultureInfo.InvariantCulture);
     }
 }
 

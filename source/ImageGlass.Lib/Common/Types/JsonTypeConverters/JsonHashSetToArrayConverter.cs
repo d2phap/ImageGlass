@@ -44,10 +44,20 @@ public class JsonHashSetToArrayConverter : JsonConverter<HashSet<string>>
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        if (reader.TokenType != JsonTokenType.StartArray) return set;
+        if (reader.TokenType != JsonTokenType.StartArray)
+        {
+            reader.Skip();
+            return set;
+        }
 
         while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
         {
+            if (reader.TokenType != JsonTokenType.String)
+            {
+                reader.Skip();
+                continue;
+            }
+
             var item = reader.GetString();
             if (!string.IsNullOrWhiteSpace(item)) set.Add(item.Trim());
         }

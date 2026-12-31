@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -34,8 +35,7 @@ public class JsonArrayToZoomFactorConverter : JsonConverter<double[]>
 
     public override void Write(Utf8JsonWriter writer, double[] arr, JsonSerializerOptions options)
     {
-        // convert double[] to string
-        var numbers = arr.Select(v => v * 100f);
+        var numbers = arr.Select(v => (v * 100).ToString(CultureInfo.InvariantCulture));
         var str = string.Join(_delimiter, numbers);
 
         writer.WriteStringValue(str);
@@ -48,14 +48,14 @@ public class JsonArrayToZoomFactorConverter : JsonConverter<double[]>
             ?.Split(_delimiter, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(v =>
             {
-                if (double.TryParse(v, out var numberValue))
+                if (double.TryParse(v.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var numberValue))
                 {
                     return numberValue / 100f;
                 }
 
                 return double.NaN;
             })
-            .Where(v => !double.IsNaN(v))
+            .Where(double.IsFinite)
             .ToArray() ?? [];
 
         return arr;

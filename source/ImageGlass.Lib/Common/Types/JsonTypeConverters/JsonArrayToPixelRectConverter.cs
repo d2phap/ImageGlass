@@ -19,6 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 using Avalonia;
 using ImageGlass.Common.Extensions;
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -36,23 +37,16 @@ public class JsonArrayToPixelRectConverter : JsonConverter<PixelRect>
 
     public override void Write(Utf8JsonWriter writer, PixelRect rect, JsonSerializerOptions options)
     {
-        // convert Rect to string
-        var str = rect.ToRect(1).ToStringDelimiter();
-
-        writer.WriteStringValue(str);
+        writer.WriteStringValue(rect.ToRect(1).ToStringDelimiter());
     }
 
     public override PixelRect Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         var str = reader.GetString();
         var arr = str
-            ?.Split(_delimiter, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(v =>
-            {
-                if (double.TryParse(v, out var numberValue)) return numberValue;
-                return double.NaN;
-            })
-            .Where(v => !double.IsNaN(v))
+            ?.Split(_delimiter, 5, StringSplitOptions.TrimEntries)
+            .Select(v => double.TryParse(v.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+                && double.IsFinite(value) ? value : 0)
             .ToArray() ?? [];
 
         var x = arr.Length > 0 ? arr[0] : 0;

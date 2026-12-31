@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using System;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -45,10 +46,16 @@ public sealed class JsonStringEnumSafeConverter<TEnum> : JsonConverter<TEnum>
                     return named;
                 break;
 
-            // numeric underlying value, e.g. 4 (kept for backward compatibility)
+            // Enum.ToObject truncates legacy numbers that exceed the underlying type.
             case JsonTokenType.Number:
-                if (reader.TryGetInt64(out var raw))
-                    return (TEnum)Enum.ToObject(typeof(TEnum), raw);
+                if (reader.TryGetInt64(out var raw)
+                    && Enum.TryParse<TEnum>(raw.ToString(CultureInfo.InvariantCulture), out var number))
+                    return number;
+                break;
+
+            case JsonTokenType.StartObject:
+            case JsonTokenType.StartArray:
+                reader.Skip();
                 break;
         }
 

@@ -17,6 +17,8 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -25,34 +27,27 @@ namespace ImageGlass.Common.Types.JsonTypeConverters;
 
 
 /// <summary>
-/// Converts an <see cref="int[]"/> of strings to a single delimited string
-/// and vice versa.
+/// Store integers as a semicolon-delimited string.
 /// </summary>
 public class JsonArrayToIntConverter : JsonConverter<int[]>
 {
-    private readonly string _delimiter = ";";
-
     public override void Write(Utf8JsonWriter writer, int[] arr, JsonSerializerOptions options)
     {
-        // convert int[] to string
-        var str = string.Join(_delimiter, arr);
-
-        writer.WriteStringValue(str);
+        writer.WriteStringValue(string.Join(';', arr.Select(value => value.ToString(CultureInfo.InvariantCulture))));
     }
+
 
     public override int[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        var str = reader.GetString();
-        var arr = str
-            ?.Split(_delimiter, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(v =>
-            {
-                if (int.TryParse(v, out var numberValue)) return numberValue;
-                return int.MinValue;
-            })
-            .Where(v => v > int.MinValue)
-            .ToArray() ?? [];
+        var text = reader.GetString();
+        if (string.IsNullOrEmpty(text)) return [];
 
-        return arr;
+        var values = new List<int>();
+        foreach (var field in text.Split(';'))
+        {
+            if (int.TryParse(field, CultureInfo.InvariantCulture, out var value)) values.Add(value);
+        }
+
+        return [.. values];
     }
 }

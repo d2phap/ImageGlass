@@ -19,13 +19,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 using Avalonia;
 using SkiaSharp;
 using System;
+using System.Globalization;
 
 namespace ImageGlass.Common.Extensions;
 
 public static class Rect_Exts
 {
-    private static readonly string _delimiter = ";";
-
     extension(Rect rect)
     {
         /// <summary>
@@ -104,14 +103,11 @@ public static class Rect_Exts
 
 
         /// <summary>
-        /// Converts the rectangle to delimiter string.
-        /// Example: <c>10;20;500;400</c>.
+        /// Formats the rectangle as invariant, semicolon-delimited X, Y, width and height.
         /// </summary>
         public string ToStringDelimiter()
         {
-            var str = string.Join(_delimiter, rect.ToArray());
-
-            return str;
+            return string.Create(CultureInfo.InvariantCulture, $"{rect.X};{rect.Y};{rect.Width};{rect.Height}");
         }
 
 

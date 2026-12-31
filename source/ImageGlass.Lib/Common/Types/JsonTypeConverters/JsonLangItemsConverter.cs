@@ -50,11 +50,12 @@ public sealed class JsonLangItemsConverter : JsonConverter<IDictionary<LangId, s
             if (reader.TokenType != JsonTokenType.PropertyName) throw new JsonException();
 
             var name = reader.GetString();
-            reader.Read(); // advance to the value
+            reader.Read();
 
-            // keep only string values whose key maps to a known LangId member; skip the rest
+            // Enum.TryParse also accepts numbers and comma-separated combinations.
             if (reader.TokenType == JsonTokenType.String
-                && Enum.TryParse<LangId>(name, ignoreCase: true, out var id))
+                && Enum.TryParse<LangId>(name, ignoreCase: true, out var id)
+                && string.Equals(name, Enum.GetName(id), StringComparison.OrdinalIgnoreCase))
             {
                 result[id] = reader.GetString() ?? string.Empty;
             }
