@@ -73,15 +73,16 @@ public partial class AppStatusInfo : PhDisposable
     public List<ImageInfoItem> GetItems()
     {
         var clipboard = Core.ClipboardImage;
+        var photo = _viewer.Photo;
         var state = new ImageInfoState(Core.Lang)
         {
             FilePath = _filePath,
             HasChanges = Core.ImageTransform.HasChanges,
             Metadata = Core.Photos.CurrentMetadata,
             ClipboardSize = clipboard?.Size,
-            BitmapSize = _viewer.BitmapSize,
-            DecodeScale = _viewer.Photo?.DecodeScale ?? 1,
-            FrameIndex = _viewer.Photo?.FrameIndex ?? 0,
+            BitmapSize = photo?.Error is null ? _viewer.BitmapSize : default,
+            DecodeScale = photo?.DecodeScale ?? 1,
+            FrameIndex = photo?.FrameIndex ?? 0,
             PhotoIndex = Core.Photos.CurrentIndex,
             PhotoCount = Core.Photos.Count,
             ZoomFactor = _viewer.ZoomFactor,
@@ -242,6 +243,7 @@ public partial class AppStatusInfo : PhDisposable
         Core.Config.PropertyChanged += Config_PropertyChanged;
         Core.LanguageChanged += Core_LanguageChanged;
         _viewer.ZoomChanged += Viewer_ZoomChanged;
+        _viewer.PhotoLoading += Viewer_PhotoLoading;
         _viewer.PhotoFrameChanged += Viewer_PhotoFrameChanged;
     }
 
@@ -255,6 +257,7 @@ public partial class AppStatusInfo : PhDisposable
         Core.Config.PropertyChanged -= Config_PropertyChanged;
         Core.LanguageChanged -= Core_LanguageChanged;
         _viewer.ZoomChanged -= Viewer_ZoomChanged;
+        _viewer.PhotoLoading -= Viewer_PhotoLoading;
         _viewer.PhotoFrameChanged -= Viewer_PhotoFrameChanged;
     }
 
@@ -310,6 +313,17 @@ public partial class AppStatusInfo : PhDisposable
         {
             Changed?.Invoke(this, EventArgs.Empty);
         });
+    }
+
+
+    /// <summary>
+    /// Failed loads have no frame to trigger a status update.
+    /// </summary>
+    private void Viewer_PhotoLoading(ViewerControl sender, PhotoLoadingEventArgs e)
+    {
+        if (e.Photo.Error is null || e.Photo != sender.Photo) return;
+
+        Dispatcher.UIThread.Post(() => Changed?.Invoke(this, EventArgs.Empty));
     }
 
 
