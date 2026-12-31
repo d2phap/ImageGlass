@@ -86,7 +86,7 @@ public partial class AppInstance : PhDisposable
     /// mutex: NativeAOT has no cross-process named mutex there, so every launch would look first.
     /// </summary>
     /// <returns><c>true</c> if this process took the lock, i.e. it is the first instance.</returns>
-    private static bool TryLockFile(string name, out FileStream? lockFile)
+    internal static bool TryLockFile(string name, out FileStream? lockFile)
     {
         var path = Path.Combine(Path.GetTempPath(), $"{name}.lock");
 
@@ -197,7 +197,7 @@ public partial class AppInstance : PhDisposable
     /// <summary>
     /// Read the command and its arguments without allocating from an unverified count.
     /// </summary>
-    private static async Task<InstanceInvokedEventArgs?> ReadInvocationAsync(string id, TextReader reader, CancellationToken token)
+    internal static async Task<InstanceInvokedEventArgs?> ReadInvocationAsync(string id, TextReader reader, CancellationToken token)
     {
         var header = await reader.ReadLineAsync(token).ConfigureAwait(false);
         if (!int.TryParse(header, out var count) || count < 1) return null;

@@ -18,6 +18,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 using ImageGlass.UI;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
 
@@ -81,16 +82,25 @@ public class EditingApp
     {
         if (string.IsNullOrWhiteSpace(ext)) return null;
 
+        return GetFromExtension(ext, Core.Config.EditApps);
+    }
+
+
+    /// <summary>
+    /// Prefer a matching extension over a wildcard regardless of registration order.
+    /// </summary>
+    internal static EditingApp? GetFromExtension(string ext, IReadOnlyDictionary<string, EditingApp?> apps)
+    {
         EditingApp? wildcardApp = null;
 
-        foreach (var (key, app) in Core.Config.EditApps)
+        foreach (var (key, app) in apps)
         {
             if (app is null) continue;
 
             var exts = key.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
             if (exts.Contains(ext, StringComparer.OrdinalIgnoreCase)) return app;
-            if (exts.Contains(ALL_EXTENSIONS)) wildcardApp = app; // remember the catch-all as a fallback
+            if (exts.Contains(ALL_EXTENSIONS)) wildcardApp = app;
         }
 
         return wildcardApp;
@@ -102,21 +112,19 @@ public class EditingApp
     /// </summary>
     public static void UpdateAppNameForMenuEdit(PhMenuItem mnuEdit)
     {
-        var appName = string.Empty;
-        if (Core.ClipboardImage is null)
-        {
-            var ext = Core.Photos.Current?.Extension;
-            if (GetFromExtension(ext) is EditingApp app)
-            {
-                appName = $"({app.AppName})";
-            }
-            else if (BHelper.OS == OSType.Windows)
-            {
-                appName = "(Microsoft Paint)";
-            }
-        }
+        mnuEdit.LangParams = Core.ClipboardImage is null
+            ? GetMenuLabel(GetFromExtension(Core.Photos.Current?.Extension), BHelper.OS)
+            : string.Empty;
+    }
 
-        mnuEdit.LangParams = appName;
+
+    /// <summary>
+    /// Windows falls back to Paint when no editor is configured.
+    /// </summary>
+    internal static string GetMenuLabel(EditingApp? app, OSType os)
+    {
+        if (app is not null) return $"({app.AppName})";
+        return os == OSType.Windows ? "(Microsoft Paint)" : string.Empty;
     }
 
 }

@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using Avalonia.Platform.Storage;
+using ImageGlass.Common.Photoing;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -53,7 +54,7 @@ public static class SavingExts
     /// Gets the file picker choices for save file dialog, including the formats contributed by
     /// loaded codec plugins. Rebuilt on every get, so enabling a plugin takes effect immediately.
     /// </summary>
-    public static ImmutableList<FilePickerFileType> FilePickerFileTypeChoices => BuildChoices();
+    public static ImmutableList<FilePickerFileType> FilePickerFileTypeChoices => BuildChoices(Core.CodecRegistry);
 
 
     /// <summary>
@@ -80,7 +81,7 @@ public static class SavingExts
     /// Builds the picker list: the built-ins in their curated order, then any plugin-only format,
     /// highest encode priority first. Exactly one entry per extension.
     /// </summary>
-    private static ImmutableList<FilePickerFileType> BuildChoices()
+    internal static ImmutableList<FilePickerFileType> BuildChoices(CodecRegistry registry)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var list = new List<FilePickerFileType>(BuiltInExtensions.Count + 8);
@@ -88,14 +89,14 @@ public static class SavingExts
         foreach (var (ext, label) in BuiltInExtensions)
         {
             if (!seen.Add(ext)) continue;
-            list.Add(NewChoice(ext, label));
+            list.Add(NewChoice(registry, ext, label));
         }
 
-        foreach (var plugin in GetPluginExtensions())
+        foreach (var plugin in GetPluginExtensions(registry))
         {
             // a built-in already owns this slot; who actually writes it is decided at save time
             if (!seen.Add(plugin.Ext)) continue;
-            list.Add(NewChoice(plugin.Ext, plugin.Ext.TrimStart('.').ToUpperInvariant()));
+            list.Add(NewChoice(registry, plugin.Ext, plugin.Ext.TrimStart('.').ToUpperInvariant()));
         }
 
         return list.ToImmutableList();
@@ -106,9 +107,9 @@ public static class SavingExts
     /// Builds one picker entry naming the codec that would write it, e.g. <c>JXL – WIC Codec
     /// (*.jxl)</c>. The codec segment is dropped when nothing can write the format.
     /// </summary>
-    private static FilePickerFileType NewChoice(string ext, string label)
+    private static FilePickerFileType NewChoice(CodecRegistry registry, string ext, string label)
     {
-        var codecName = EncoderNameOf(ext);
+        var codecName = EncoderNameOf(registry, ext);
         var name = codecName.Length > 0
             ? $"{label} – {codecName} (*{ext})"
             : $"{label} (*{ext})";
@@ -120,11 +121,11 @@ public static class SavingExts
     /// <summary>
     /// Friendly name of the codec that would write <paramref name="ext"/>, empty when none can.
     /// </summary>
-    private static string EncoderNameOf(string ext)
+    private static string EncoderNameOf(CodecRegistry registry, string ext)
     {
         try
         {
-            return Core.CodecRegistry.GetEncodeCodecInfo(ext)?.CodecName ?? string.Empty;
+            return registry.GetEncodeCodecInfo(ext)?.CodecName ?? string.Empty;
         }
         catch
         {
@@ -136,11 +137,11 @@ public static class SavingExts
     /// <summary>
     /// Plugin-contributed writable extensions, ordered by encode priority then name.
     /// </summary>
-    private static List<(string Ext, int EncodePriority)> GetPluginExtensions()
+    private static List<(string Ext, int EncodePriority)> GetPluginExtensions(CodecRegistry registry)
     {
         try
         {
-            return Core.CodecRegistry.GetEncodingExtensions()
+            return registry.GetEncodingExtensions()
                 .Where(e => e.IsPlugin)
                 .Select(e => (e.Ext, e.EncodePriority))
                 .OrderByDescending(e => e.EncodePriority)

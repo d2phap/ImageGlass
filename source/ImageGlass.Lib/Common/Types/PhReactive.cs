@@ -17,7 +17,6 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
@@ -33,42 +32,9 @@ public partial class PhReactive : INotifyPropertyChanged
 {
     #region INotifyPropertyChanged Implementation
 
-    // to manage PropertyChanged events
-    private readonly Lock _eventLock = new();
-    private List<PropertyChangedEventHandler> _propertyChangedEvents = [];
-    private event PropertyChangedEventHandler? _propertyChanged;
-
-
     #region IgReactive > Properties & Events
 
-    /// <summary>
-    /// <inheritdoc/>
-    /// </summary>
-    public event PropertyChangedEventHandler? PropertyChanged
-    {
-        add
-        {
-            if (value is not null)
-            {
-                lock (_eventLock)
-                {
-                    _propertyChanged += value;
-                    _propertyChangedEvents.Add(value);
-                }
-            }
-        }
-        remove
-        {
-            if (value is not null)
-            {
-                lock (_eventLock)
-                {
-                    _propertyChanged -= value;
-                    _propertyChangedEvents.Remove(value);
-                }
-            }
-        }
-    }
+    public event PropertyChangedEventHandler? PropertyChanged;
 
 
     /// <summary>
@@ -100,25 +66,17 @@ public partial class PhReactive : INotifyPropertyChanged
     {
         if (SuspendReactivity) return false;
 
-        _propertyChanged?.Invoke(this, new ReactiveEventArgs(propertyName, value, oldValue));
+        PropertyChanged?.Invoke(this, new ReactiveEventArgs(propertyName, value, oldValue));
         return true;
     }
 
 
     /// <summary>
-    /// Clears event handlers list of <see cref="PropertyChanged"/>.
+    /// Detaches all property change handlers.
     /// </summary>
     public void CleanUpPropertyChangedEvents()
     {
-        lock (_eventLock)
-        {
-            // remove PropertyChanged events
-            foreach (var eventHandler in _propertyChangedEvents)
-            {
-                _propertyChanged -= eventHandler;
-            }
-            _propertyChangedEvents.Clear();
-        }
+        Interlocked.Exchange(ref PropertyChanged, null);
     }
 
 

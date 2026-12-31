@@ -28,7 +28,7 @@ namespace ImageGlass.Common.Types;
 /// </summary>
 public static class ConfigMode
 {
-    private static readonly (bool IsPortable, Exception? Error) _state = Resolve();
+    private static readonly (bool IsPortable, Exception? Error) _state = Resolve(PortableMarkerPath);
 
 
     /// <summary>
@@ -52,23 +52,21 @@ public static class ConfigMode
     /// <summary>
     /// Detects portable mode, and checks the startup dir is writable when it is on.
     /// </summary>
-    private static (bool IsPortable, Exception? Error) Resolve()
+    internal static (bool IsPortable, Exception? Error) Resolve(string markerPath)
     {
-        if (!File.Exists(PortableMarkerPath)) return (false, null);
+        if (!File.Exists(markerPath)) return (false, null);
 
-        return (true, GetStartupDirAccessError());
+        return (true, GetStartupDirAccessError(markerPath));
     }
 
 
     /// <summary>
     /// Returns why the app cannot create files in the startup dir, or <c>null</c> when it can.
     /// </summary>
-    private static Exception? GetStartupDirAccessError()
+    private static Exception? GetStartupDirAccessError(string markerPath)
     {
-        // probe a new per-process file, not the marker: no collision between instances, and a backup
-        // tool holding the marker open cannot fail the launch
-        var probeName = $"{Const.PORTABLE_MARKER_FILE}.{Environment.ProcessId}.tmp";
-        var probePath = BHelper.BaseDir(probeName);
+        // A backup tool may hold the marker open. Probe a separate file without overwriting anything.
+        var probePath = $"{markerPath}.{Environment.ProcessId}.tmp";
 
         try
         {

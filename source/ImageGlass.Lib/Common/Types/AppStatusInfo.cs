@@ -16,6 +16,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+using Avalonia;
 using Avalonia.Threading;
 using ImageGlass.Common.Extensions;
 using ImageGlass.Common.Localization;
@@ -42,401 +43,172 @@ public partial class AppStatusInfo : PhDisposable
     /// </summary>
     public const string TEXT_SEPARATOR = "   |   ";
 
-    private ViewerControl _viewer;
+    private readonly ViewerControl _viewer;
     private string? _filePath = null;
 
     public event EventHandler? Changed;
 
 
-    #region Image Info Tags
-
-    internal string? AppName
-    {
-        get
-        {
-            if (Core.Config.ImageInfoTags.Contains(nameof(AppName)))
-            {
-                return BHelper.AppDisplayName;
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? Name
-    {
-        get
-        {
-            // skip for clipboard image
-            if (Core.ClipboardImage is not null) return null;
-
-            if (Core.Config.ImageInfoTags.Contains(nameof(Name)))
-            {
-                var askterisk = Core.ImageTransform.HasChanges ? "*" : string.Empty;
-                return $"{System.IO.Path.GetFileName(_filePath)}{askterisk}";
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? Path
-    {
-        get
-        {
-            // skip for clipboard image
-            if (Core.ClipboardImage is not null) return null;
-
-            if (Core.Config.ImageInfoTags.Contains(nameof(Path)))
-            {
-                var askterisk = Core.ImageTransform.HasChanges ? "*" : string.Empty;
-                return $"{_filePath}{askterisk}";
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? FileSize
-    {
-        get
-        {
-            // skip for clipboard image
-            if (Core.ClipboardImage is not null) return null;
-
-            if (Core.Config.ImageInfoTags.Contains(nameof(FileSize))
-                && Core.Photos.CurrentMetadata != null)
-            {
-                return Core.Photos.CurrentMetadata.FileSizeFormatted;
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? ModifiedDateTime
-    {
-        get
-        {
-            // skip for clipboard image
-            if (Core.ClipboardImage is not null) return null;
-
-            if ((Core.Config.ImageInfoTags.Contains(nameof(ModifiedDateTime))
-                || Core.Config.ImageInfoTags.Contains(nameof(DateTimeAuto)))
-                && Core.Photos.CurrentMetadata != null)
-            {
-                return Core.Photos.CurrentMetadata.FileLastWriteTimeFormatted + " (m)";
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? Dimension
-    {
-        get
-        {
-            if (Core.Config.ImageInfoTags.Contains(nameof(Dimension)))
-            {
-                if (Core.ClipboardImage is not null && !Core.ClipboardImage.Size.IsEmpty)
-                {
-                    return $"{Core.ClipboardImage.Width:n0}×{Core.ClipboardImage.Height:n0}";
-                }
-                else if (!_viewer.BitmapSize.IsEmpty)
-                {
-                    var dimension = $"{_viewer.BitmapSize.Width:n0}×{_viewer.BitmapSize.Height:n0}";
-
-                    // the file is bigger than what could be decoded
-                    var scale = _viewer.Photo?.DecodeScale ?? 1;
-                    if (scale < 1 && Core.Photos.CurrentMetadata is { } meta)
-                    {
-                        dimension += $" ({meta.Width:n0}×{meta.Height:n0}) – {Math.Round(scale * 100):n0}%";
-                    }
-
-                    return dimension;
-                }
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? FrameCount
-    {
-        get
-        {
-            // skip for clipboard image
-            if (Core.ClipboardImage is not null) return null;
-
-            if (Core.Config.ImageInfoTags.Contains(nameof(FrameCount))
-                && Core.Photos.CurrentMetadata != null
-                && Core.Photos.CurrentMetadata.FrameCount > 1)
-            {
-                var frameInfo = new StringBuilder();
-                frameInfo.Append((_viewer.Photo?.FrameIndex ?? 0) + 1);
-                frameInfo.Append('/');
-                frameInfo.Append(Core.Photos.CurrentMetadata.FrameCount);
-
-                return Core.Lang[LangId._ImageInfo_FrameCount, frameInfo];
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? ListCount
-    {
-        get
-        {
-            // skip for clipboard image
-            if (Core.ClipboardImage is not null) return null;
-
-            if (Core.Config.ImageInfoTags.Contains(nameof(ListCount))
-                && Core.Photos.Count > 0)
-            {
-                var listInfo = new StringBuilder();
-                listInfo.Append(Core.Photos.CurrentIndex + 1);
-                listInfo.Append('/');
-                listInfo.Append(Core.Photos.Count);
-
-                return Core.Lang[LangId._ImageInfo_ListCount, listInfo.ToString()];
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? Zoom
-    {
-        get
-        {
-            if (Core.Config.ImageInfoTags.Contains(nameof(Zoom)) && Core.Photos.Count > 0)
-            {
-                return $"{Math.Round(_viewer.ZoomFactor * 100, 2):n2}%";
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? ExifRating
-    {
-        get
-        {
-            // skip for clipboard image
-            if (Core.ClipboardImage is not null) return null;
-
-            if (Core.Config.ImageInfoTags.Contains(nameof(ExifRating))
-                && Core.Photos.CurrentMetadata != null)
-            {
-                return Core.Photos.CurrentMetadata.ExifRatingFormatted;
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? ExifDateTime
-    {
-        get
-        {
-            // skip for clipboard image
-            if (Core.ClipboardImage is not null) return null;
-
-            if ((Core.Config.ImageInfoTags.Contains(nameof(ExifDateTime))
-                || Core.Config.ImageInfoTags.Contains(nameof(DateTimeAuto)))
-                && Core.Photos.CurrentMetadata != null
-                && Core.Photos.CurrentMetadata.ExifDateTime != null)
-            {
-                return BHelper.FormatDateTime(Core.Photos.CurrentMetadata.ExifDateTime) + " (e)";
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? ExifDateTimeOriginal
-    {
-        get
-        {
-            // skip for clipboard image
-            if (Core.ClipboardImage is not null) return null;
-
-            if ((Core.Config.ImageInfoTags.Contains(nameof(ExifDateTimeOriginal))
-                || Core.Config.ImageInfoTags.Contains(nameof(DateTimeAuto)))
-                && Core.Photos.CurrentMetadata != null
-                && Core.Photos.CurrentMetadata.ExifDateTimeOriginal != null)
-            {
-                return BHelper.FormatDateTime(Core.Photos.CurrentMetadata.ExifDateTimeOriginal) + " (o)";
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? DateTimeAuto
-    {
-        get
-        {
-            // skip for clipboard image
-            if (Core.ClipboardImage is not null) return null;
-
-            if (Core.Config.ImageInfoTags.Contains(nameof(DateTimeAuto))
-                && Core.Photos.CurrentMetadata != null)
-            {
-                if (Core.Photos.CurrentMetadata.ExifDateTimeOriginal != null)
-                {
-                    return ExifDateTimeOriginal;
-                }
-
-                if (Core.Photos.CurrentMetadata.ExifDateTime != null)
-                {
-                    return ExifDateTime;
-                }
-
-                return ModifiedDateTime;
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? HdrInfo
-    {
-        get
-        {
-            // skip for clipboard image
-            if (Core.ClipboardImage is not null) return null;
-
-            if (Core.Config.ImageInfoTags.Contains(nameof(HdrInfo))
-                && Core.Photos.CurrentMetadata is { } meta
-                && (meta.IsHdr || meta.IsWideGamut))
-            {
-                var parts = new System.Collections.Generic.List<string>(4);
-
-                if (meta.IsHdr)
-                {
-                    var fn = meta.HdrTransferFn switch
-                    {
-                        Photoing.HdrTransferFunction.PQ => "HDR PQ",
-                        Photoing.HdrTransferFunction.HLG => "HDR HLG",
-                        Photoing.HdrTransferFunction.GainMap => "HDR Gain Map",
-                        Photoing.HdrTransferFunction.ScRgb => "HDR scRGB",
-                        _ => "HDR",
-                    };
-                    parts.Add(fn);
-
-                    if (meta.ContentPeakNits > 0)
-                    {
-                        parts.Add($"{meta.ContentPeakNits:0} nits");
-                    }
-                }
-                else if (meta.IsWideGamut)
-                {
-                    parts.Add("Wide Gamut");
-                }
-
-                if (meta.BitsPerChannel > 8)
-                {
-                    parts.Add($"{meta.BitsPerChannel}-bit");
-                }
-
-                return string.Join(", ", parts);
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? ColorSpace
-    {
-        get
-        {
-            // skip for clipboard image
-            if (Core.ClipboardImage is not null) return null;
-
-            if (Core.Config.ImageInfoTags.Contains(nameof(ColorSpace))
-                && Core.Photos.CurrentMetadata != null
-                && Core.Photos.CurrentMetadata.ColorSpace != ImageMagick.ColorSpace.Undefined)
-            {
-                var colorSpace = Core.Photos.CurrentMetadata.ColorSpace.ToString();
-                var colorProfile = !string.IsNullOrEmpty(Core.Photos.CurrentMetadata.ColorProfileName)
-                    ? Core.Photos.CurrentMetadata.ColorProfileName
-                    : "-";
-
-                if (colorSpace.Equals(colorProfile, StringComparison.OrdinalIgnoreCase))
-                {
-                    return colorSpace;
-                }
-
-                return $"{colorSpace}/{colorProfile}";
-            }
-
-            return null;
-        }
-    }
-
-
-    internal string? DPI
-    {
-        get
-        {
-            // skip for clipboard image
-            if (Core.ClipboardImage is not null) return null;
-
-            if (Core.Config.ImageInfoTags.Contains(nameof(DPI))
-                && Core.Photos.CurrentMetadata != null
-                && Core.Photos.CurrentMetadata.DpiX > 0
-                && Core.Photos.CurrentMetadata.DpiY > 0)
-            {
-                return $"{Core.Photos.CurrentMetadata.DpiX:n0}×{Core.Photos.CurrentMetadata.DpiY:n0} DPI";
-            }
-
-            return null;
-        }
-    }
-
-    #endregion // Image Info Tags
-
+    internal const string AppName = nameof(AppName);
+    internal const string Name = nameof(Name);
+    internal const string Path = nameof(Path);
+    internal const string FileSize = nameof(FileSize);
+    internal const string ModifiedDateTime = nameof(ModifiedDateTime);
+    internal const string Dimension = nameof(Dimension);
+    internal const string FrameCount = nameof(FrameCount);
+    internal const string ListCount = nameof(ListCount);
+    internal const string Zoom = nameof(Zoom);
+    internal const string ExifRating = nameof(ExifRating);
+    internal const string ExifDateTime = nameof(ExifDateTime);
+    internal const string ExifDateTimeOriginal = nameof(ExifDateTimeOriginal);
+    internal const string DateTimeAuto = nameof(DateTimeAuto);
+    internal const string HdrInfo = nameof(HdrInfo);
+    internal const string ColorSpace = nameof(ColorSpace);
+    internal const string DPI = nameof(DPI);
 
 
     /// <summary>
-    /// Gets the values of the image info tags in their configured order, skipping the empty ones.
+    /// Capture the values used by all tags before formatting the current status.
     /// </summary>
     public List<ImageInfoItem> GetItems()
     {
-        var items = new List<ImageInfoItem>(Core.Config.ImageInfoTags.Count + 1);
-
-        if (Core.ClipboardImage is not null)
+        var clipboard = Core.ClipboardImage;
+        var state = new ImageInfoState(Core.Lang)
         {
-            items.Add(new(CLIPBOARD_TAG, Core.Lang[LangId._ClipboardImage]));
-        }
+            FilePath = _filePath,
+            HasChanges = Core.ImageTransform.HasChanges,
+            Metadata = Core.Photos.CurrentMetadata,
+            ClipboardSize = clipboard?.Size,
+            BitmapSize = _viewer.BitmapSize,
+            DecodeScale = _viewer.Photo?.DecodeScale ?? 1,
+            FrameIndex = _viewer.Photo?.FrameIndex ?? 0,
+            PhotoIndex = Core.Photos.CurrentIndex,
+            PhotoCount = Core.Photos.Count,
+            ZoomFactor = _viewer.ZoomFactor,
+        };
 
-        foreach (var tag in Core.Config.ImageInfoTags)
+        return state.GetItems(Core.Config.ImageInfoTags);
+    }
+
+
+    internal readonly record struct ImageInfoState(Lang Language)
+    {
+        public string? FilePath { get; init; }
+        public bool HasChanges { get; init; }
+        public PhotoMetadata? Metadata { get; init; }
+        public Size? ClipboardSize { get; init; }
+        public Size BitmapSize { get; init; }
+        public double DecodeScale { get; init; } = 1;
+        public int FrameIndex { get; init; }
+        public int PhotoIndex { get; init; }
+        public uint PhotoCount { get; init; }
+        public double ZoomFactor { get; init; } = 1;
+
+
+        /// <summary>
+        /// Keep the configured order and omit tags without a value.
+        /// </summary>
+        public List<ImageInfoItem> GetItems(IReadOnlyList<string> tags)
         {
-            var tagValue = GetTagValue(tag);
-
-            if (!string.IsNullOrWhiteSpace(tagValue))
+            var items = new List<ImageInfoItem>(tags.Count + 1);
+            if (ClipboardSize.HasValue)
             {
-                items.Add(new(tag, tagValue));
+                items.Add(new(CLIPBOARD_TAG, Language[LangId._ClipboardImage]));
             }
+
+            foreach (var tag in tags)
+            {
+                var value = GetTagValue(tag);
+                if (!string.IsNullOrWhiteSpace(value)) items.Add(new(tag, value));
+            }
+
+            return items;
         }
 
-        return items;
+
+        /// <summary>
+        /// Clipboard images share viewer tags but have no file or EXIF information.
+        /// </summary>
+        private string? GetTagValue(string tag)
+        {
+            if (tag == AppName) return BHelper.AppDisplayName;
+            if (tag == Dimension) return FormatDimension();
+            if (tag == Zoom && PhotoCount > 0) return $"{Math.Round(ZoomFactor * 100, 2):n2}%";
+            if (ClipboardSize.HasValue) return null;
+
+            var suffix = HasChanges ? "*" : string.Empty;
+            if (tag == Name) return System.IO.Path.GetFileName(FilePath) + suffix;
+            if (tag == Path) return FilePath + suffix;
+            if (tag == ListCount && PhotoCount > 0)
+                return Language[LangId._ImageInfo_ListCount, $"{PhotoIndex + 1}/{PhotoCount}"];
+
+            if (Metadata is not { } meta) return null;
+
+            return tag switch
+            {
+                FileSize => meta.FileSizeFormatted,
+                FrameCount when meta.FrameCount > 1 => Language[LangId._ImageInfo_FrameCount, $"{FrameIndex + 1}/{meta.FrameCount}"],
+                ExifRating => meta.ExifRatingFormatted,
+                ExifDateTimeOriginal or DateTimeAuto when meta.ExifDateTimeOriginal.HasValue
+                    => BHelper.FormatDateTime(meta.ExifDateTimeOriginal) + " (o)",
+                ExifDateTime or DateTimeAuto when meta.ExifDateTime.HasValue
+                    => BHelper.FormatDateTime(meta.ExifDateTime) + " (e)",
+                ModifiedDateTime or DateTimeAuto => meta.FileLastWriteTimeFormatted + " (m)",
+                HdrInfo when meta.IsHdr || meta.IsWideGamut => FormatHdr(meta),
+                ColorSpace when meta.ColorSpace != ImageMagick.ColorSpace.Undefined => FormatColorSpace(meta),
+                DPI when meta.DpiX > 0 && meta.DpiY > 0 => $"{meta.DpiX:n0}×{meta.DpiY:n0} DPI",
+                _ => null,
+            };
+        }
+
+
+        /// <summary>
+        /// Include original dimensions when the decoder produced a smaller bitmap.
+        /// </summary>
+        private string? FormatDimension()
+        {
+            if (ClipboardSize is { IsEmpty: false } size) return $"{size.Width:n0}×{size.Height:n0}";
+            if (BitmapSize.IsEmpty) return null;
+
+            var dimension = $"{BitmapSize.Width:n0}×{BitmapSize.Height:n0}";
+            if (DecodeScale < 1 && Metadata is { } meta)
+            {
+                dimension += $" ({meta.Width:n0}×{meta.Height:n0}) – {Math.Round(DecodeScale * 100):n0}%";
+            }
+
+            return dimension;
+        }
+
+
+        /// <summary>
+        /// Show the transfer function and available display metadata.
+        /// </summary>
+        private static string FormatHdr(PhotoMetadata meta)
+        {
+            var label = meta.HdrTransferFn switch
+            {
+                HdrTransferFunction.None => "Wide Gamut",
+                HdrTransferFunction.PQ => "HDR PQ",
+                HdrTransferFunction.HLG => "HDR HLG",
+                HdrTransferFunction.GainMap => "HDR Gain Map",
+                HdrTransferFunction.ScRgb => "HDR scRGB",
+                _ => "HDR",
+            };
+            if (meta.IsHdr && meta.ContentPeakNits > 0) label += $", {meta.ContentPeakNits:0} nits";
+            if (meta.BitsPerChannel > 8) label += $", {meta.BitsPerChannel}-bit";
+            return label;
+        }
+
+
+        /// <summary>
+        /// Omit the profile suffix when it repeats the color space.
+        /// </summary>
+        private static string FormatColorSpace(PhotoMetadata meta)
+        {
+            var space = meta.ColorSpace.ToString();
+            var profile = string.IsNullOrEmpty(meta.ColorProfileName) ? "-" : meta.ColorProfileName;
+            return space.Equals(profile, StringComparison.OrdinalIgnoreCase) ? space : $"{space}/{profile}";
+        }
     }
 
 
@@ -459,33 +231,6 @@ public partial class AppStatusInfo : PhDisposable
 
         return strBuilder.ToString();
     }
-
-
-    /// <summary>
-    /// Gets the value of an image info tag; <c>null</c> when it has none or the tag is unknown.
-    /// </summary>
-    private string? GetTagValue(string tag) => tag switch
-    {
-        nameof(AppName) => AppName,
-        nameof(Name) => Name,
-        nameof(Path) => Path,
-        nameof(FileSize) => FileSize,
-        nameof(ModifiedDateTime) => ModifiedDateTime,
-
-        nameof(Dimension) => Dimension,
-        nameof(FrameCount) => FrameCount,
-        nameof(ListCount) => ListCount,
-        nameof(Zoom) => Zoom,
-
-        nameof(ExifRating) => ExifRating,
-        nameof(ExifDateTime) => ExifDateTime,
-        nameof(ExifDateTimeOriginal) => ExifDateTimeOriginal,
-        nameof(DateTimeAuto) => DateTimeAuto,
-        nameof(HdrInfo) => HdrInfo,
-        nameof(ColorSpace) => ColorSpace,
-        nameof(DPI) => DPI,
-        _ => null,
-    };
 
 
     public AppStatusInfo(ViewerControl viewer)
