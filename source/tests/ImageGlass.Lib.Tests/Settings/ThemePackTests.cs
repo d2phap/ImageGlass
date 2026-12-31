@@ -20,6 +20,7 @@ using ImageGlass.Common;
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace ImageGlass.Lib.Tests.Settings;
@@ -39,13 +40,35 @@ public sealed class ThemePackTests : IDisposable
     /// <summary>
     /// Creates a minimal pack at the archive root or inside one folder.
     /// </summary>
-    private string CreatePack(string name, string prefix = "")
+    private string CreatePack(string name, string prefix = "", string manifest = "{}")
     {
         var path = Path.Combine(_root.FullName, name + ".igtheme.zip");
         using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
         using var writer = new StreamWriter(archive.CreateEntry(prefix + "igtheme.json").Open());
-        writer.Write("{}");
+        writer.Write(manifest);
         return path;
+    }
+
+
+    /// <summary>
+    /// Mixed batches skip missing files, report invalid packs by name and keep valid installs.
+    /// </summary>
+    [Fact]
+    public async Task InstallThemePacksAsync_ReportsFailuresWithoutStoppingTheBatch()
+    {
+        var root = Path.Combine(_root.FullName, "_themes");
+        var result = await Config.InstallThemePacksAsync([
+            CreatePack("Old", manifest: """{"_Metadata":{"Version":9}}"""),
+            Path.Combine(_root.FullName, "missing.igtheme.zip"),
+            CreatePack("Day"), CreatePack("Broken", manifest: "{"),
+            CreatePack("Nested", "first/second/"), CreatePack("Night", "Dark/"),
+        ], root);
+
+        Assert.Equal(2, result.InstalledCount);
+        Assert.Equal(new[] { "Old", "Broken", "Nested" }, result.IncompatiblePackNames);
+        Assert.True(File.Exists(Path.Combine(root, "Day", "igtheme.json")));
+        Assert.True(File.Exists(Path.Combine(root, "Dark", "igtheme.json")));
+        Assert.Equal(2, Directory.GetFileSystemEntries(root).Length);
     }
 
 
