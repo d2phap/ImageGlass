@@ -188,6 +188,7 @@ public sealed partial class CodecEncodePipelineTests
         public IDisposable? Bitmap => bitmap;
         public PhotoMetadata Metadata => metadata;
         public PhotoReadOptions ReadOptions { get; } = new();
+        public int FrameIndexToSave => ReadOptions.FrameIndex;
         public uint? LastIndex { get; private set; }
         public CancellationToken LastToken { get; private set; }
         public SKImage? LastImage { get; private set; }
