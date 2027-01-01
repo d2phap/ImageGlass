@@ -2223,10 +2223,17 @@ public partial class AppAPIProvider
     }
 
 
-    public static async Task LoadClipboardPhotoAsync(Photo? photo, bool isPasted = false)
+    /// <summary>
+    /// Loads a photo as the clipboard image in the viewer.
+    /// </summary>
+    /// <param name="isPasted">
+    /// Whether the photo was pasted or made from a pasted image. Pass <see langword="null"/>
+    /// if it was just made from the image on screen, to keep the state of that one.
+    /// </param>
+    public static async Task LoadClipboardPhotoAsync(Photo? photo, bool? isPasted = null)
     {
         // a crop or a resize of a pasted image does not belong to a file either
-        var isPastedImage = photo is not null && (isPasted || Core.IsPastedImage);
+        var isPastedImage = photo is not null && (isPasted ?? Core.IsPastedImage);
 
         // cancel the current loading image
         Core.Photos.Current?.CancelLoading();

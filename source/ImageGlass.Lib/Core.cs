@@ -1081,10 +1081,14 @@ public static class Core
     /// <summary>
     /// Loads a photo as the clipboard image in the viewer.
     /// </summary>
-    public static async Task LoadClipboardPhotoAsync(Photo? photo)
+    /// <param name="isPasted">
+    /// Whether the photo was pasted or made from a pasted image. Pass <see langword="null"/>
+    /// if it was just made from the image on screen, to keep the state of that one.
+    /// </param>
+    public static async Task LoadClipboardPhotoAsync(Photo? photo, bool? isPasted = null)
     {
         if (API is null) return;
-        await AppAPIProvider.LoadClipboardPhotoAsync(photo);
+        await AppAPIProvider.LoadClipboardPhotoAsync(photo, isPasted);
     }
 
 
