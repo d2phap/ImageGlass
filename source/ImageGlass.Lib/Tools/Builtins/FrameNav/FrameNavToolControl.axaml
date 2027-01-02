@@ -21,6 +21,7 @@
             Grid.ColumnSpan="3"
             Margin="-6,-27,-6,0"
             VerticalAlignment="Top"
+            Background="Transparent"
             Focusable="False"
             IsVisible="{CompiledBinding #Root.HasMultiFrames}"
             Minimum="0">
