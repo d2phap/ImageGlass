@@ -102,6 +102,7 @@ public sealed class PrintSession : PhDisposable, IPrintImageSource
     private readonly CancellationTokenSource _cancel = new();
     private readonly SemaphoreSlim _decodeGate = new(2, 2);
     private readonly Dictionary<(int Frame, PrintRegion Region, int Bucket), SKImageRef> _cache = [];
+    private readonly Dictionary<int, float> _frameAspects = [];
     private readonly LinkedList<(int, PrintRegion, int)> _lru = new();
     private readonly HashSet<(int, PrintRegion, int)> _pending = [];
     private long _cacheBytes;
@@ -185,6 +186,8 @@ public sealed class PrintSession : PhDisposable, IPrintImageSource
 
         lock (_lock)
         {
+            if (item.Region == PrintRegion.WholeImage && _frameAspects.TryGetValue(item.FrameIndex, out var aspect)) return aspect;
+
             foreach (var (key, img) in _cache)
             {
                 if (key.Frame != item.FrameIndex || key.Region != item.Region || img.Image.IsDisposed()) continue;
@@ -198,27 +201,66 @@ public sealed class PrintSession : PhDisposable, IPrintImageSource
 
 
     /// <summary>
-    /// Gets the aspect on paper, even when the first page of a range has not been decoded yet.
+    /// Gets the aspect on paper, or null if the selected page needs a decode to determine its size.
     /// </summary>
-    internal float GetAspect(int index, PrintRenderOptions options)
+    internal float? GetAspect(int index, PrintRenderOptions options)
     {
         if (index < 0 || index >= _items.Count) return 1;
         if (_state.IsVector) return GetAspect(index);
 
         var item = _items[index];
         var render = options.ForItem(this, index);
+        if (item.Region != PrintRegion.WholeImage || _state.IsAnimated || CanUseShownImage(item))
+        {
+            return render.GetRasterAspect(GetAspect(index));
+        }
 
         // A range can start on a different page, and a thumbnail can have a rounded aspect.
         var meta = _state.Photo.Metadata;
-        if (item.Region == PrintRegion.WholeImage && !_state.IsAnimated && !CanUseShownImage(item)
-            && meta.Frames.ElementAtOrDefault(item.FrameIndex) is { Width: > 0, Height: > 0 } frame)
+        if (meta.Frames.ElementAtOrDefault(item.FrameIndex) is { Width: > 0, Height: > 0 } frame)
         {
             var swap = SwapsAxes(frame.Orientation ?? meta.Orientation) != _state.Orientation.SwapsAxes;
             var aspect = swap ? frame.Height / (float)frame.Width : frame.Width / (float)frame.Height;
             return render.GetRasterAspect(aspect);
         }
 
-        return render.GetRasterAspect(GetAspect(index));
+        if (item.FrameIndex == _state.FrameIndex) return render.GetRasterAspect(GetAspect(index));
+
+        // A codec may report only the first page's dimensions for the entire file.
+        lock (_lock)
+        {
+            return _frameAspects.TryGetValue(item.FrameIndex, out var aspect) ? render.GetRasterAspect(aspect) : null;
+        }
+    }
+
+
+    /// <summary>
+    /// Measures the selected page and keeps its aspect after the preview leaves the cache.
+    /// </summary>
+    internal async Task<bool> LoadAspectAsync(PrintItem item, int longSide, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var bucket = GetBucket(longSide);
+        using var lease = await GetImageAsync(item, bucket, token).ConfigureAwait(false);
+        if (lease is null) return false;
+
+        var image = lease.Image;
+        var aspect = image.Width / (float)image.Height;
+
+        // A scaled square can hide a one-pixel difference that decides Auto orientation.
+        if (image.Width == bucket && image.Height == bucket)
+        {
+            using var full = await GetImageAsync(item, FULL_SIZE, token).ConfigureAwait(false);
+            if (full is null) return false;
+            aspect = full.Image.Width / (float)full.Image.Height;
+        }
+
+        lock (_lock)
+        {
+            _frameAspects[item.FrameIndex] = aspect;
+        }
+
+        return true;
     }
 
 
@@ -309,12 +351,20 @@ public sealed class PrintSession : PhDisposable, IPrintImageSource
 
 
     /// <inheritdoc/>
-    public async Task<SKImageRef.ImageLease?> GetImageAsync(int index, int longSide, CancellationToken token)
+    public Task<SKImageRef.ImageLease?> GetImageAsync(int index, int longSide, CancellationToken token)
     {
-        if (index < 0 || index >= _items.Count || IsDisposed) return null;
+        var items = _items;
+        if (index < 0 || index >= items.Count || IsDisposed) return Task.FromResult<SKImageRef.ImageLease?>(null);
 
-        var item = _items[index];
-        var bucket = GetBucket(longSide);
+        return GetImageAsync(items[index], GetBucket(longSide), token);
+    }
+
+
+    /// <summary>
+    /// Loads a captured item even if the range changes during the decode.
+    /// </summary>
+    private async Task<SKImageRef.ImageLease?> GetImageAsync(PrintItem item, int bucket, CancellationToken token)
+    {
         var key = (item.FrameIndex, item.Region, bucket);
 
         lock (_lock)
@@ -380,7 +430,10 @@ public sealed class PrintSession : PhDisposable, IPrintImageSource
             }
             finally
             {
-                lock (_lock) _pending.Remove((item.FrameIndex, item.Region, bucket));
+                lock (_lock)
+                {
+                    _pending.Remove((item.FrameIndex, item.Region, bucket));
+                }
             }
         });
     }

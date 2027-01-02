@@ -63,6 +63,8 @@ public partial class PrintWindowView : PhControl
     private PrinterCapabilities _caps = PrintProviderBase.PdfCapabilities;
     private PrintLayout _layout = PrintLayouts.FullPage;
     private PrintDocumentLayout? _doc;
+    private bool _needsAspect;
+    private Task? _aspectLoad;
     private byte[]? _platformState;
     private string? _noPrintersText;
     private CancellationTokenSource? _capsCancel;
@@ -278,7 +280,7 @@ public partial class PrintWindowView : PhControl
 
         PART_Region.SelectionChanged += (_, _) => OnItemsChanged();
         PART_PageScope.SelectionChanged += (_, _) => OnItemsChanged();
-        PART_PageRange.TextChanged += (_, _) => OnItemsChanged();
+        PART_PageRange.TextChanging += (_, _) => OnItemsChanged();
 
         PART_BtnAddPrinter.Click += async (_, _) => await OpenAddPrinterSettingsAsync();
         PART_BtnMore.Click += (_, _) => ToggleMore();
@@ -725,6 +727,7 @@ public partial class PrintWindowView : PhControl
     private async Task ShowPropertiesAsync()
     {
         if (TopLevel.GetTopLevel(this) is not PhWindow owner) return;
+        if (!await PrepareLayoutAsync(owner)) return;
 
         var settings = BuildSettings();
         if (settings is null || !await Core.PrintProvider.ShowPropertiesDialogAsync(owner, settings)) return;
@@ -791,6 +794,7 @@ public partial class PrintWindowView : PhControl
         PART_PageRange.IsEnabled = region == PrintRegion.WholeImage;
 
         _session.SetItems(pages, region);
+        _aspectLoad = null;
     }
 
 
@@ -802,12 +806,13 @@ public partial class PrintWindowView : PhControl
         if (_isUpdatingControls) return;
         if (GetTag<PaperInfo?>(PART_Paper, null) is not { } paper) return;
 
+        var aspect = _session.GetAspect(0, BuildRenderOptions());
         var input = new PrintLayoutInput
         {
             Layout = _layout,
             Paper = paper,
             ItemCount = _session.Count,
-            FirstItemAspect = _session.GetAspect(0, BuildRenderOptions()),
+            FirstItemAspect = aspect ?? 1,
             Orientation = GetTag(PART_Orientation, PrintOrientation.Auto),
             Margins = GetTag(PART_Margins, PrintMarginPreset.Normal),
             PrintsPerItem = (int)(PART_PrintsEach.Value ?? 1),
@@ -816,6 +821,8 @@ public partial class PrintWindowView : PhControl
         };
 
         _doc = PrintLayoutEngine.Paginate(input);
+        _needsAspect = aspect is null && _doc.Pages.Count > 0
+            && (input.Orientation == PrintOrientation.Auto || _layout.Kind == PrintLayoutKind.Grid);
         _pageIndex = Math.Clamp(_pageIndex, 0, Math.Max(0, _doc.Pages.Count - 1));
 
         UpdateLayoutOptions(paper, input);
@@ -872,6 +879,22 @@ public partial class PrintWindowView : PhControl
 
 
     /// <summary>
+    /// Resolves the first selected page even when the preview is showing a later sheet.
+    /// </summary>
+    private async Task ResolveAspectAsync(PrintDocumentLayout doc, PrintRenderOptions options)
+    {
+        var items = _session.Items;
+        var longSide = PrintPageRenderer.GetRequestLongSide(doc.Pages[0].Cells[0], options);
+        var token = _closing.Token;
+        var loaded = await Task.Run(() => _session.LoadAspectAsync(items[0], longSide, token), token);
+        if (_closing.IsCancellationRequested || !ReferenceEquals(items, _session.Items)) return;
+        if (!loaded) throw new InvalidDataException(Core.Lang[LangId._PicMain_ErrorText]);
+
+        if (_needsAspect) Relayout();
+    }
+
+
+    /// <summary>
     /// Renders the shown page at the size the preview draws it, off the UI thread; a newer request drops this one.
     /// </summary>
     private async Task RenderPreviewAsync()
@@ -905,10 +928,22 @@ public partial class PrintWindowView : PhControl
         SKImage? page = null;
         try
         {
+            if (_needsAspect)
+            {
+                await (_aspectLoad ??= ResolveAspectAsync(doc, options));
+                return;
+            }
+
             page = await Task.Run(() => RenderPage(doc, pageIndex, w, h, options, destProfile));
         }
         catch (Exception ex)
         {
+            if (version == _renderVersion && _needsAspect && !_closing.IsCancellationRequested)
+            {
+                _aspectLoad = null;
+                PART_Preview.SetPage(null, doc.PageSizePt);
+            }
+
             Debug.WriteLine($"❌❌❌ {nameof(PrintWindowView)}.{nameof(RenderPreviewAsync)}: {ex.Message}");
         }
 
@@ -951,11 +986,67 @@ public partial class PrintWindowView : PhControl
     #region Print
 
     /// <summary>
+    /// Shows the failure and keeps the print window open for another attempt.
+    /// </summary>
+    private static Task ShowPrintErrorAsync(PhWindow owner, Exception ex)
+    {
+        return ModalWindow.ShowErrorAsync(owner, new ModalWindowOptions
+        {
+            Title = Core.Lang[LangId.Print_Title],
+            Heading = Core.Lang[LangId.Menu_MnuPrint_Error],
+            Description = ex.Message,
+            Details = BHelper.GetExceptionDetails(ex),
+        });
+    }
+
+
+    /// <summary>
+    /// Waits for the selected page before copying the paper orientation into a job or driver dialog.
+    /// </summary>
+    private async Task<bool> PrepareLayoutAsync(PhWindow owner)
+    {
+        if (IsPrinting || _closing.IsCancellationRequested) return false;
+        if (!_needsAspect) return true;
+        if (_doc is null) return false;
+
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        _printCancel = cancel;
+        SetSettingsEnabled(false);
+        StateChanged?.Invoke();
+
+        try
+        {
+            var items = _session.Items;
+            var load = _aspectLoad ??= ResolveAspectAsync(_doc, BuildRenderOptions());
+            await load.WaitAsync(cancel.Token);
+            return ReferenceEquals(items, _session.Items) && !_needsAspect && !cancel.IsCancellationRequested;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            _aspectLoad = null;
+            await ShowPrintErrorAsync(owner, ex);
+            return false;
+        }
+        finally
+        {
+            _printCancel = null;
+            SetSettingsEnabled(true);
+            StateChanged?.Invoke();
+        }
+    }
+
+
+    /// <summary>
     /// Prints, or writes the file of a destination that writes one; returns whether the job finished.
     /// </summary>
     public async Task<bool> PrintAsync(PhWindow owner)
     {
-        if (!CanPrint || _doc is null || _printer is null) return false;
+        if (!CanPrint || !await PrepareLayoutAsync(owner)) return false;
+        if (_doc is null || _printer is null) return false;
 
         // a long job asks first
         var copies = (int)(PART_Copies.Value ?? 1);
@@ -1000,13 +1091,7 @@ public partial class PrintWindowView : PhControl
         }
         catch (Exception ex)
         {
-            await ModalWindow.ShowErrorAsync(owner, new ModalWindowOptions
-            {
-                Title = Core.Lang[LangId.Print_Title],
-                Heading = Core.Lang[LangId.Menu_MnuPrint_Error],
-                Description = ex.Message,
-                Details = BHelper.GetExceptionDetails(ex),
-            });
+            await ShowPrintErrorAsync(owner, ex);
             return false;
         }
         finally
@@ -1032,8 +1117,9 @@ public partial class PrintWindowView : PhControl
     /// </summary>
     public async Task<bool> ShowSystemDialogAsync(PhWindow owner)
     {
+        if (!await PrepareLayoutAsync(owner)) return false;
         var settings = BuildSettings();
-        if (settings is null || IsPrinting) return false;
+        if (settings is null) return false;
 
         // that dialog may stay open a while: it counts as a job, so nothing else starts and Esc closes it first
         var cancel = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
@@ -1054,13 +1140,7 @@ public partial class PrintWindowView : PhControl
         }
         catch (Exception ex)
         {
-            await ModalWindow.ShowErrorAsync(owner, new ModalWindowOptions
-            {
-                Title = Core.Lang[LangId.Print_Title],
-                Heading = Core.Lang[LangId.Menu_MnuPrint_Error],
-                Description = ex.Message,
-                Details = BHelper.GetExceptionDetails(ex),
-            });
+            await ShowPrintErrorAsync(owner, ex);
             return false;
         }
         finally

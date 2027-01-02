@@ -196,7 +196,7 @@ public static class PrintPageRenderer
     /// <summary>
     /// Gets the length of the long side of the image a cell asks for: the pixels it covers at the target resolution, every pixel for actual size.
     /// </summary>
-    private static int GetRequestLongSide(PrintCell cell, PrintRenderOptions options)
+    internal static int GetRequestLongSide(PrintCell cell, PrintRenderOptions options)
     {
         if (options.Fit == PrintFitMode.ActualSize) return int.MaxValue;
 

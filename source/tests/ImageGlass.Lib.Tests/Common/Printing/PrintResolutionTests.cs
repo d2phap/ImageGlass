@@ -184,6 +184,50 @@ public class PrintResolutionTests
     }
 
 
+    /// <summary>
+    /// A codec can report the page count but only the first page's dimensions.
+    /// </summary>
+    [Theory]
+    [InlineData(PrintFitMode.Fit, 120, 240, 0)]
+    [InlineData(PrintFitMode.Fill, 240, 120, 90)]
+    [InlineData(PrintFitMode.ActualSize, 120, 240, 0)]
+    [InlineData(PrintFitMode.Fit, 601, 600, 0)]
+    [InlineData(PrintFitMode.Fit, 601, 600, 90)]
+    public async Task PageRange_ResolvesMissingPageSize(PrintFitMode fit, int width, int height, int rotation)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var files = new PhotoTestFiles();
+        var path = files.FileName("pages.tiff");
+        using var frames = new MagickImageCollection();
+        frames.Add(new MagickImage(MagickColors.Red, 180, 90));
+        frames.Add(new MagickImage(MagickColors.Blue, (uint)width, (uint)height));
+        frames.Write(path);
+
+        using var photo = new Photo(path);
+        photo.Metadata.FrameCount = 2;
+        photo.Metadata.Width = 180;
+        photo.Metadata.Height = 90;
+        var shown = rotation == 90 ? PhotoTestFiles.Image(90, 180) : PhotoTestFiles.Image(180, 90);
+        using var session = new PrintSession(new ViewerImageState(null, shown)
+        {
+            Photo = photo,
+            Orientation = new ImageOrientation(rotation, false),
+        });
+        var options = new PrintRenderOptions { Fit = fit };
+        session.SetItems([1], PrintRegion.WholeImage);
+        Assert.Null(session.GetAspect(0, options));
+
+        var load = session.LoadAspectAsync(session.Items[0], 256, token);
+        session.SetItems([0], PrintRegion.WholeImage);
+        Assert.True(await load);
+        Assert.Equal(shown.Width / (float)shown.Height, session.GetAspect(0, options));
+
+        session.SetItems([1], PrintRegion.WholeImage);
+        var expected = rotation == 90 ? height / (float)width : width / (float)height;
+        Assert.Equal(expected, session.GetAspect(0, options));
+    }
+
+
     [Theory]
     [InlineData(PrintFitMode.Fill)]
     [InlineData(PrintFitMode.Fit)]
