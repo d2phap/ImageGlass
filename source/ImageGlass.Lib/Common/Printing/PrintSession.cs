@@ -203,7 +203,7 @@ public sealed class PrintSession : PhDisposable, IPrintImageSource
     internal float GetAspect(int index, PrintRenderOptions options)
     {
         if (index < 0 || index >= _items.Count) return 1;
-        if (_state.IsVector || options.Fit != PrintFitMode.ActualSize) return GetAspect(index);
+        if (_state.IsVector) return GetAspect(index);
 
         var item = _items[index];
         var render = options.ForItem(this, index);
