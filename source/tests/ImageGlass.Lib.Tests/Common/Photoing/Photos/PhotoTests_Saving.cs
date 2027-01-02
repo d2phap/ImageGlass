@@ -201,6 +201,75 @@ public partial class PhotoTests
     }
 
 
+    /// <summary>
+    /// A single image holds the page on screen, not the page the file opened with.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task SaveAsAsync_SavesTheShownPage(int shownPage)
+    {
+        using var files = new SaveFiles();
+        using var registry = new CodecRegistry();
+        MagickColor[] colors = [MagickColors.Red, MagickColors.Blue, MagickColors.Lime];
+        var path = files.GetPath("source.tiff");
+        var destination = files.GetPath("page.png");
+        using (var images = new MagickImageCollection())
+        {
+            for (var i = 0; i < colors.Length; i++) images.Add(new MagickImage(colors[i], (uint)(6 + i), 3));
+            images.Write(path);
+        }
+
+        using var photo = new TestPhoto(registry, path);
+        photo.Metadata.FrameCount = (uint)colors.Length;
+        photo.ReadOptions = new PhotoReadOptions { FrameIndex = 0, SkipDisplayProfile = true };
+        Assert.NotNull(await photo.GetFrameAsync((uint)shownPage));
+
+        await photo.SaveAsAsync(destination, new PhotoTransform(), 100, token: TestContext.Current.CancellationToken);
+
+        using var output = new MagickImage(destination);
+        using var pixels = output.GetPixels();
+        Assert.Equal((uint)(6 + shownPage), output.Width);
+        Assert.Equal(colors[shownPage], pixels.GetPixel(0, 0).ToColor());
+    }
+
+
+    /// <summary>
+    /// A later frame of a paused animation is saved as shown, including what earlier frames drew.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task SaveAsAsync_SavesTheShownAnimationFrame(bool playing, int savedFrame)
+    {
+        using var files = new SaveFiles();
+        using var registry = new CodecRegistry();
+        var path = files.GetPath("source.gif");
+        var destination = files.GetPath("frame.png");
+        using (var images = new MagickImageCollection())
+        {
+            images.Add(new MagickImage(MagickColors.Red, 6, 3) { AnimationDelay = 50 });
+            images.Add(new MagickImage(MagickColors.Blue, 2, 3) { AnimationDelay = 50, Page = new MagickGeometry(4, 0, 6, 3) });
+            images.Write(path);
+        }
+
+        using var photo = new TestPhoto(registry, path);
+        photo.ReadOptions = new PhotoReadOptions { SkipDisplayProfile = true };
+        await photo.LoadAsync(false);
+        var animator = Assert.IsAssignableFrom<AnimatorImpl>(photo.Bitmap);
+        Assert.NotNull(await photo.GetFrameAsync(1));
+        if (playing) animator.Play();
+
+        await photo.SaveAsAsync(destination, new PhotoTransform(), 100, token: TestContext.Current.CancellationToken);
+
+        using var output = new MagickImage(destination);
+        using var pixels = output.GetPixels();
+        Assert.Equal((6u, 3u), (output.Width, output.Height));
+        Assert.Equal(MagickColors.Red, pixels.GetPixel(0, 0).ToColor());
+        Assert.Equal(savedFrame == 1 ? MagickColors.Blue : MagickColors.Red, pixels.GetPixel(5, 0).ToColor());
+    }
+
+
     private sealed class SaveFiles : IDisposable
     {
         public DirectoryInfo Directory { get; } = System.IO.Directory.CreateTempSubdirectory("ig-photo-save-");

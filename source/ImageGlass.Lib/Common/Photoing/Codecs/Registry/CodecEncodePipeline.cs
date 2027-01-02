@@ -35,7 +35,7 @@ internal interface ICodecEncodeSource
     bool IsClipboard { get; }
     IDisposable? Bitmap { get; }
     PhotoMetadata Metadata { get; }
-    PhotoReadOptions ReadOptions { get; }
+    int FrameIndexToSave { get; }
 
     /// <summary>
     /// Decodes an owned frame from the source file, bypassing the displayed preview.
@@ -152,7 +152,7 @@ internal static class CodecEncodePipeline
             return transformed is not null ? (transformed, true) : (img, false);
         }
 
-        var frameIndex = (uint)Math.Max(0, photo.ReadOptions.FrameIndex);
+        var frameIndex = (uint)Math.Max(0, photo.FrameIndexToSave);
         var decoded = await photo.DecodeStaticFrameAsync(frameIndex, token).ConfigureAwait(false);
         if (decoded is null) return (null, false);
 

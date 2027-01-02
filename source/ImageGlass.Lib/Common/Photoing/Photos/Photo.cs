@@ -176,6 +176,14 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
     /// </summary>
     public int FrameIndex => _frameIndex;
 
+
+    /// <summary>
+    /// Gets the frame a single-image save writes: the one on screen, or the default one while an animation plays.
+    /// </summary>
+    public int FrameIndexToSave => Metadata.FrameCount <= 1 || _frameIndex < 0 || Bitmap is AnimatorImpl { IsPlaying: true }
+        ? ReadOptions.FrameIndex
+        : _frameIndex;
+
     /// <summary>
     /// Gets the loading state of the photo.
     /// </summary>
@@ -1422,17 +1430,28 @@ public partial class Photo : PhDisposable, ICodecEncodeSource
                 var saveAllFrames = Metadata.FrameCount > 1
                     && MagickFormatInfo.Create(destFilePath)?.SupportsMultipleFrames == true;
 
+                // an animation may store only the pixels that changed, so a later frame is saved as rendered
+                using var renderedFrame = !saveAllFrames && FrameIndexToSave > 0 && Bitmap is AnimatorImpl animator
+                    ? SkiaCodec.CopyImage(animator.GetRenderedFrameBitmap((uint)FrameIndexToSave))
+                    : null;
+
                 // update read options
                 var readOptions = ReadOptions with
                 {
                     FrameIndex = saveAllFrames
                         ? -1 // save all frame
-                        : ReadOptions.FrameIndex, // save only current frame
+                        : FrameIndexToSave, // save only current frame
                 };
 
                 await SaveStaging.WriteThenPromoteAsync(destFilePath, stagePath =>
                     Task.Factory.StartNew(async () =>
                     {
+                        if (renderedFrame is not null)
+                        {
+                            await SkiaCodec.SaveAsync(renderedFrame, stagePath, transforms, quality, token);
+                            return;
+                        }
+
                         await MagickCodec.SaveAsync(Metadata, stagePath, readOptions, transforms, quality, token);
                     }, token, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap(), token);
             }
