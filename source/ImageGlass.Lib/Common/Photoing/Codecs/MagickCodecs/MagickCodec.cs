@@ -926,9 +926,11 @@ public static partial class MagickCodec
                     result.MultiFrames.Coalesce();
                 }
 
-                // ParseSettings can inherit TIFF layer output from an incorrect source extension.
+                // ParseSettings can inherit TIFF layer output from an incorrect source extension,
+                // and the layer output would fold the pages of a document into its first page.
                 if (result.MultiFrames.Count > 0
-                    && MagickFormatInfo.Create(result.MultiFrames[0].Format)?.ModuleFormat != MagickFormat.Tiff)
+                    && (MagickFormatInfo.Create(result.MultiFrames[0].Format)?.ModuleFormat != MagickFormat.Tiff
+                        || HasTiffPages__(meta.FilePath)))
                 {
                     foreach (var imgM in result.MultiFrames)
                     {
@@ -961,6 +963,21 @@ public static partial class MagickCodec
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+
+    /// <summary>
+    /// Checks if a TIFF file has more than one page, not counting the Photoshop layers of a page.
+    /// </summary>
+    private static bool HasTiffPages__(string filePath)
+    {
+        var settings = new MagickReadSettings();
+        settings.SetDefines(new TiffReadDefines { IgnoreLayers = true });
+
+        using var pages = new MagickImageCollection();
+        pages.Ping(filePath, settings);
+
+        return pages.Count > 1;
     }
 
 

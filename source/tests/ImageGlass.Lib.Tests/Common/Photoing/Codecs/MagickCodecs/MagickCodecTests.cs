@@ -361,6 +361,63 @@ public class MagickCodecTests
 
 
     /// <summary>
+    /// The pages of a document stay pages, and the layers of a single page stay layers.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 3)]
+    [InlineData(true, 1)]
+    public async Task SaveAsync_KeepsTiffPagesAndLayersApart(bool layered, int pages)
+    {
+        using var files = new PhotoTestFiles();
+        var source = files.FileName("source.tiff");
+        var dest = files.FileName("copy.tiff");
+        using (var images = new MagickImageCollection())
+        {
+            images.Add(new MagickImage(MagickColors.Red, 6, 3));
+            images.Add(new MagickImage(MagickColors.Blue, 6, 3));
+            images.Add(new MagickImage(MagickColors.Lime, 6, 3));
+            if (layered) images[0].Settings.SetDefine(MagickFormat.Tiff, "write-layers", "true");
+            images.Write(source);
+        }
+        Assert.Equal(pages, CountTiffPages(source));
+
+        using var meta = new PhotoMetadata(source);
+        await MagickCodec.SaveAsync(meta, dest, Options with { FrameIndex = -1 }, token: Token);
+
+        Assert.Equal(pages, CountTiffPages(dest));
+        using var saved = new MagickImageCollection(dest);
+        Assert.Equal(3, saved.Count);
+        using var last = saved[2].GetPixels();
+        Assert.Equal(MagickColors.Lime, last.GetPixel(0, 0).ToColor());
+    }
+
+
+    /// <summary>
+    /// Counts the pages any TIFF reader finds, by following the image directories of the file.
+    /// </summary>
+    private static int CountTiffPages(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var isLittleEndian = bytes[0] == (byte)'I';
+        var offset = Read(4, 4);
+        var count = 0;
+        while (offset != 0)
+        {
+            count++;
+            offset = Read(offset + 2 + Read(offset, 2) * 12, 4);
+        }
+        return count;
+
+        int Read(int at, int length)
+        {
+            var value = 0;
+            for (var i = 0; i < length; i++) value |= bytes[at + i] << 8 * (isLittleEndian ? i : length - 1 - i);
+            return value;
+        }
+    }
+
+
+    /// <summary>
     /// Saved pages use one-based names and retain the source order.
     /// </summary>
     [Fact]
