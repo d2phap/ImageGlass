@@ -155,8 +155,11 @@ public class PrintResolutionTests
     }
 
 
-    [Fact]
-    public void ActualSize_PageRangeUsesTheSelectedFrameForOrientation()
+    [Theory]
+    [InlineData(PrintFitMode.ActualSize, 0.75f)]
+    [InlineData(PrintFitMode.Fit, 0.3f)]
+    [InlineData(PrintFitMode.Fill, 0.3f)]
+    public void PageRangeUsesTheSelectedFrameForOrientation(PrintFitMode fit, float expectedAspect)
     {
         using var photo = new Photo("pages.tiff");
         photo.Metadata.FrameCount = 2;
@@ -175,9 +178,9 @@ public class PrintResolutionTests
         using var session = new PrintSession(new ViewerImageState(null, null) { Photo = photo });
         session.SetItems([1], PrintRegion.WholeImage);
 
-        // Page two is 2 by 1.5 inches before the decoder turns it by 90 degrees.
+        // After rotation page two is 180 by 600 pixels, or 1.5 by 2 inches at actual size.
         Assert.Equal((120f, 300f), session.GetImageDpi(0));
-        Assert.Equal(0.75f, session.GetAspect(0, new PrintRenderOptions { Fit = PrintFitMode.ActualSize }));
+        Assert.Equal(expectedAspect, session.GetAspect(0, new PrintRenderOptions { Fit = fit }));
     }
 
 
