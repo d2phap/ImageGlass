@@ -336,8 +336,9 @@ public partial class AppAPIProvider
         var srcFilePath = Core.Photos.CurrentFilePath;
         var isOpeningImageList = Core.Photos.CurrentIndex > -1;
 
-        // use Save As if no image is opened
-        if (!isOpeningImageList && Core.ClipboardImage is not null)
+        // use Save As if no image is opened, or if the image was pasted:
+        // it has nothing to do with the file that is selected in the list
+        if (Core.ClipboardImage is not null && (!isOpeningImageList || Core.IsPastedImage))
         {
             await IG_SaveAsAsync();
             return;
@@ -545,7 +546,8 @@ public partial class AppAPIProvider
 
         // 3. check for success
         var newPhotoIndex = Core.Photos.IndexOf(destFilePath);
-        if (newPhotoIndex == Core.Photos.CurrentIndex)
+        // both are -1 when a pasted image is saved while no list is open: the image has to stay
+        if (newPhotoIndex >= 0 && newPhotoIndex == Core.Photos.CurrentIndex)
         {
             if (saveSource == ImageSaveSource.SelectedArea)
             {
@@ -2182,7 +2184,7 @@ public partial class AppAPIProvider
             if (skBmp is not null)
             {
                 var photo = new Photo(skBmp);
-                await LoadClipboardPhotoAsync(photo);
+                await LoadClipboardPhotoAsync(photo, isPasted: true);
             }
 
             return;
@@ -2209,7 +2211,7 @@ public partial class AppAPIProvider
                 var photo = await MagickCodec.DecodeBase64Async(text);
                 if (photo is not null)
                 {
-                    await LoadClipboardPhotoAsync(photo);
+                    await LoadClipboardPhotoAsync(photo, isPasted: true);
                 }
             }
             catch (Exception ex)
@@ -2221,14 +2223,25 @@ public partial class AppAPIProvider
     }
 
 
-    public static async Task LoadClipboardPhotoAsync(Photo? photo)
+    /// <summary>
+    /// Loads a photo as the clipboard image in the viewer.
+    /// </summary>
+    /// <param name="isPasted">
+    /// Whether the photo was pasted or made from a pasted image. Pass <see langword="null"/>
+    /// if it was just made from the image on screen, to keep the state of that one.
+    /// </param>
+    public static async Task LoadClipboardPhotoAsync(Photo? photo, bool? isPasted = null)
     {
+        // a crop or a resize of a pasted image does not belong to a file either
+        var isPastedImage = photo is not null && (isPasted ?? Core.IsPastedImage);
+
         // cancel the current loading image
         Core.Photos.Current?.CancelLoading();
 
         await App.MainWindow.PART_MainView.ViewPhotoAsync(photo, true, false);
 
         Core.ClipboardImage = photo;
+        Core.IsPastedImage = isPastedImage;
     }
 
 

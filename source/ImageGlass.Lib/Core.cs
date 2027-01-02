@@ -282,6 +282,13 @@ public static class Core
 
 
     /// <summary>
+    /// Gets, sets the value indicates that <see cref="ClipboardImage"/> was pasted,
+    /// so it is not an edited version of the current file.
+    /// </summary>
+    public static bool IsPastedImage { get; set; }
+
+
+    /// <summary>
     /// Gets, sets the path of the temporary image (clipboard image, temp image for printing, background,...)
     /// </summary>
     public static string? TempImagePath { get; set; }
@@ -1044,6 +1051,7 @@ public static class Core
     {
         Core.ClipboardImage?.Dispose();
         Core.ClipboardImage = null;
+        Core.IsPastedImage = false;
         Core.TempImagePath = null;
     }
 
@@ -1073,10 +1081,14 @@ public static class Core
     /// <summary>
     /// Loads a photo as the clipboard image in the viewer.
     /// </summary>
-    public static async Task LoadClipboardPhotoAsync(Photo? photo)
+    /// <param name="isPasted">
+    /// Whether the photo was pasted or made from a pasted image. Pass <see langword="null"/>
+    /// if it was just made from the image on screen, to keep the state of that one.
+    /// </param>
+    public static async Task LoadClipboardPhotoAsync(Photo? photo, bool? isPasted = null)
     {
         if (API is null) return;
-        await AppAPIProvider.LoadClipboardPhotoAsync(photo);
+        await AppAPIProvider.LoadClipboardPhotoAsync(photo, isPasted);
     }
 
 

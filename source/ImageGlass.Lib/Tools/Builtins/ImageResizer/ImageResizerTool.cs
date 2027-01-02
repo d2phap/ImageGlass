@@ -54,6 +54,9 @@ public sealed class ImageResizerTool : ITool
             var image = shownState.Image;
             if (image.IsDisposed()) return;
 
+            // A new file can be opened while the dialog is shown, which resets this state.
+            var isPastedImage = Core.IsPastedImage;
+
             // Even a downscale needs the full source in a single BGRA buffer for Magick.
             if (!SkiaCodec.CanResize(image.Width, image.Height))
             {
@@ -86,7 +89,7 @@ public sealed class ImageResizerTool : ITool
             {
                 // Keep the result in memory so the original file stays unchanged until the user saves.
                 var photo = new Photo(resizerWindow.OutputBitmap);
-                await Core.LoadClipboardPhotoAsync(photo);
+                await Core.LoadClipboardPhotoAsync(photo, isPastedImage);
             }
         }
         finally
