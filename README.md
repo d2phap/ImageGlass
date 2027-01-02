@@ -152,7 +152,7 @@ The `develop` branch contains the latest commits, while the `prod` branch holds 
 
 ## This project needs your help!
 
-If you find ImageGlass useful and would like to support its ongoing development, please consider making a donation or purchase Pro edition. Your support — whether financial or simply sharing ImageGlass with others — means the world to me. Every bit helps keep the project alive for everyone.
+If you find ImageGlass useful and would like to support its ongoing development, please consider making a donation or purchase Pro edition. Your support, whether financial or simply sharing ImageGlass with others, means a lot to me. Every bit helps keep the project alive for everyone.
 
 #### 👉 Explore the ways to support at [imageglass.org/donate](https://imageglass.org/donate).
 

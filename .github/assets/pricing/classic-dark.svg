@@ -8,7 +8,7 @@
 <text x="12" y="76" font-size="14.5" fill="#9198a1">Everyday users and hobbyists who</text>
 <text x="12" y="96" font-size="14.5" fill="#9198a1">need a simple, and fast image viewer.</text>
 <text x="12" y="166" font-size="36" font-weight="700" fill="#4493f8">$0</text>
-<text x="61" y="166" font-size="14.5" fill="#9198a1">free forever</text>
+<text x="61" y="166" font-size="14.5" fill="#9198a1"></text>
 <line x1="12" y1="234" x2="308" y2="234" stroke="#3d444d"/>
 <text x="12" y="258" font-size="14.5" fill="#9198a1">Users</text>
 <text x="96" y="258" font-size="14.5" font-weight="600" fill="#f0f6fc">Unlimited</text>
